@@ -1990,6 +1990,177 @@ main, section, header { position: relative; z-index: 2; }
   font-size: 14px;
 }
 
+/* Clickable iOS App Store Today Cover Affordances */
+.today-card-clickable {
+  cursor: pointer;
+  user-select: none;
+}
+.today-card-clickable:active {
+  transform: scale(0.988);
+}
+.today-card-expand-bar {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgba(20, 28, 21, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary-deep);
+}
+.today-expand-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(59, 141, 66, 0.22);
+  color: var(--primary-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+.today-card-clickable:hover .today-expand-circle {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+  transform: scale(1.06);
+}
+.today-cover-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.today-cover-chip {
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.today-cover-chip.is-warn {
+  background: rgba(254, 244, 222, 0.88);
+  border-color: rgba(217, 138, 28, 0.28);
+  color: #8a5006;
+}
+.today-cover-chip.is-ok {
+  background: rgba(232, 246, 232, 0.88);
+  border-color: rgba(59, 141, 66, 0.24);
+  color: var(--primary-deep);
+}
+
+/* iOS App Store "Hoje" Expandable Story Sheet Modal (ZERO BLACK) */
+@keyframes todaySheetFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes todaySheetSpring {
+  0% { opacity: 0; transform: translateY(24px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.today-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(244, 240, 230, 0.72);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: todaySheetFade 0.2s ease both;
+}
+.today-sheet-backdrop[hidden] { display: none !important; }
+.today-sheet-panel {
+  position: relative;
+  width: min(940px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 34px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  box-shadow: 0 32px 90px rgba(24, 42, 26, 0.16), 0 4px 16px rgba(24, 42, 26, 0.05);
+  animation: todaySheetSpring 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.today-sheet-close {
+  position: sticky;
+  top: 18px;
+  float: right;
+  margin: 18px 18px -56px 0;
+  z-index: 5;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(20, 28, 21, 0.10);
+  background: rgba(255, 255, 255, 0.90);
+  backdrop-filter: blur(14px);
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(24, 42, 26, 0.10);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+.today-sheet-close:hover {
+  background: #ffffff;
+  transform: scale(1.06);
+}
+.today-sheet-banner {
+  padding: 32px 68px 26px 34px;
+  border-bottom: 1px solid rgba(20, 28, 21, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.today-sheet-banner-volt { background: linear-gradient(135deg, rgba(232, 247, 228, 0.88) 0%, rgba(255, 255, 255, 0.92) 100%); }
+.today-sheet-banner-sky { background: linear-gradient(135deg, rgba(226, 243, 252, 0.88) 0%, rgba(255, 255, 255, 0.92) 100%); }
+.today-sheet-banner-sand { background: linear-gradient(135deg, rgba(248, 241, 224, 0.90) 0%, rgba(255, 255, 255, 0.92) 100%); }
+.today-sheet-banner-sage { background: linear-gradient(135deg, rgba(228, 242, 232, 0.90) 0%, rgba(255, 255, 255, 0.92) 100%); }
+.today-sheet-banner-card { background: linear-gradient(135deg, rgba(248, 245, 236, 0.90) 0%, rgba(255, 255, 255, 0.96) 100%); }
+
+.today-sheet-body {
+  padding: 28px 34px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.today-sheet-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 34px;
+  background: rgba(248, 245, 236, 0.72);
+  border-top: 1px solid rgba(20, 28, 21, 0.07);
+}
+.today-sheet-nav-btn {
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(20, 28, 21, 0.10);
+  background: rgba(255, 255, 255, 0.90);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.today-sheet-nav-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary-deep);
+}
+
 @media (max-width: 1080px) {
   .today-span-7, .today-span-5, .today-span-6 { grid-column: span 12; }
   .today-span-4 { grid-column: span 6; }
@@ -2010,6 +2181,11 @@ main, section, header { position: relative; z-index: 2; }
   .today-story-hero-body, .today-card, .today-card-inner { padding: 22px; }
   .today-card-dock { padding: 16px 20px; }
   .today-pocket-vertical .pocket-inputs-row { grid-template-columns: 1fr; }
+  .today-sheet-backdrop { padding: 12px; align-items: flex-end; }
+  .today-sheet-panel { border-radius: 28px 28px 20px 20px; max-height: 92vh; }
+  .today-sheet-banner { padding: 24px 56px 20px 22px; }
+  .today-sheet-body { padding: 20px 22px; }
+  .today-sheet-nav { padding: 14px 22px; }
 }
 
 @media (max-width: 640px) {

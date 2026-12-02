@@ -73,6 +73,7 @@ const state = {
   },
   minimapFilter: 'todos',
   selectedStreetIdx: 0,
+  activeStoryId: null,
   itbiCsvRows: [],
   pasteVisualTags: new Set(),
   pastePhotos: [],
@@ -288,11 +289,21 @@ function bindGlobalEvents() {
       e.preventDefault();
       focusUrlSearch();
     } else if (e.key === 'Escape') {
+      if (state.activeStoryId) {
+        closeStorySheet();
+        return;
+      }
       const quickDrawer = document.getElementById('quick-url-drawer');
       if (quickDrawer && !quickDrawer.hidden) quickDrawer.hidden = true;
       const pasteModal = document.getElementById('paste-modal');
       if (pasteModal && !pasteModal.hidden) pasteModal.hidden = true;
     }
+  });
+
+  // iOS App Store "Hoje" Expandable Story Sheet close handlers
+  document.getElementById('close-today-story')?.addEventListener('click', closeStorySheet);
+  document.getElementById('today-story-modal')?.addEventListener('click', (e) => {
+    if (e.target?.id === 'today-story-modal') closeStorySheet();
   });
 
   const homeInput = document.getElementById('home-url-input');
@@ -387,6 +398,7 @@ function bindGlobalEvents() {
 
   document.querySelectorAll('.tab-pill[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      closeStorySheet();
       state.activeTab = btn.getAttribute('data-tab');
       syncResultTabs();
       renderResultBody();
@@ -504,6 +516,7 @@ function switchView(view) {
   }
   syncHeaderTheme();
   if (view === 'home') {
+    closeStorySheet();
     setTimeout(() => {
       state.globe?.resize();
       document.getElementById('home-url-input')?.focus();
@@ -1107,7 +1120,43 @@ function renderResultBody() {
   else if (state.activeTab === 'visita') tabHtml = renderTabVisita(ev);
 
   container.innerHTML = heroHtml + tabHtml;
+  if (state.activeStoryId && state.activeTab === 'resumo') {
+    renderActiveStorySheet(ev, { preserveScroll: true });
+  }
   bindDynamicTabEvents();
+}
+
+const TODAY_STORY_META = [
+  { id: 'valuation', label: 'Preço & Valor Justo', tone: 'card' },
+  { id: 'caixa', label: 'Caixa & Financiamento', tone: 'volt' },
+  { id: 'bolso', label: 'Cabe no Meu Bolso?', tone: 'sand' },
+  { id: 'yield', label: 'Yield & Macro BCB', tone: 'sky' },
+  { id: 'reforma', label: 'Reforma & IA Visual', tone: 'sage' },
+  { id: 'localizacao', label: 'Localização & Mini-Mapa', tone: 'card' },
+  { id: 'condominio', label: 'Condomínio & IPTU', tone: 'sand' },
+  { id: 'liquidez', label: 'Liquidez & IBGE 2022', tone: 'card' },
+  { id: 'shortstay', label: 'Short-Stay 12m', tone: 'sky' },
+  { id: 'juridico', label: 'Segurança Jurídica & PDF', tone: 'card' },
+  { id: 'negociacao', label: 'Sinais & Negociação', tone: 'volt' },
+  { id: 'itbi', label: 'Mapa ITBI por Rua', tone: 'card' },
+];
+
+function openStorySheet(storyId) {
+  if (!state.currentEval || !storyId) return;
+  state.activeStoryId = storyId;
+  const modal = document.getElementById('today-story-modal');
+  if (!modal) return;
+  renderActiveStorySheet(state.currentEval, { preserveScroll: false });
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  bindDynamicTabEvents();
+}
+
+function closeStorySheet() {
+  state.activeStoryId = null;
+  const modal = document.getElementById('today-story-modal');
+  if (modal) modal.hidden = true;
+  document.body.style.overflow = '';
 }
 
 function formatTodayDateLine(cidade, bairro) {
@@ -1221,65 +1270,40 @@ function renderBuyerPocketCard(ev) {
   const pillCls = aff.tier === 'ok' ? 'pocket-pill-ok' : aff.tier === 'warn' ? 'pocket-pill-warn' : aff.tier === 'danger' ? 'pocket-pill-danger' : '';
 
   return `
-    <article class="today-card today-card-with-dock glass-sand today-span-5">
-      <div class="today-card-inner">
-        <div class="card-top-row" style="flex-wrap:wrap;">
-          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
-          ${aff.active ? `<span class="pill-tag ${pillCls}" style="font-weight:700;">${escapeHtml(aff.headline)}</span>` : '<span class="pill-tag">Opcional · Só no navegador</span>'}
-        </div>
-
-        <div>
-          <span class="today-story-kicker is-green">TERMÔMETRO PESSOAL</span>
-          <h3 class="today-story-title">Cabe no <span class="accent-word">meu bolso?</span></h3>
-          <p class="card-desc">${escapeHtml(aff.advice)}</p>
-        </div>
-
-        <div class="today-pocket-vertical">
-          <div class="pocket-inputs-row">
-            <label class="field-box">
-              <span>Renda familiar/mês (R$)</span>
-              <input type="number" id="pocket-renda" min="0" step="1000" placeholder="Ex: 24000" value="${aff.rendaFamiliarMes || ''}" />
-            </label>
-            <label class="field-box">
-              <span>Caixa hoje (R$)</span>
-              <input type="number" id="pocket-caixa" min="0" step="10000" placeholder="Ex: 320000" value="${aff.caixaDisponivel || ''}" />
-            </label>
-          </div>
-
-          <div class="pocket-meter-box">
-            <div class="pocket-bar-wrap">
-              <div class="pocket-bar-track">
-                <div class="pocket-bar-fill ${fillCls}" style="width:${barWidth}%;"></div>
-                <div class="pocket-limit-mark" style="left:${limitPos}%;"><span class="pocket-limit-lbl">Limite ${aff.limiteRendaPct}%</span></div>
-              </div>
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted-fg);">
-              <span>Parcela + Cond. + IPTU</span>
-              <strong style="color:var(--fg);">${aff.rendaFamiliarMes > 0 ? `${aff.comprometimentoPct}% (${formatBRL(aff.comprometimentoMes)}/mês)` : `${formatBRL(aff.comprometimentoMes)}/mês`}</strong>
-            </div>
-            <div class="topic-metrics-grid">
-              <div class="topic-metric-pill">
-                <span>${aff.caixaDisponivel > 0 ? (aff.folgaCaixa >= 0 ? 'Folga de caixa' : 'Déficit de caixa') : 'Caixa necessário'}</span>
-                <strong style="color:${aff.caixaDisponivel > 0 ? (aff.folgaCaixa >= 0 ? 'var(--primary-deep)' : 'var(--danger)') : 'var(--fg)'};">
-                  ${aff.caixaDisponivel > 0 ? `${aff.folgaCaixa >= 0 ? '+' : ''}${formatBRL(aff.folgaCaixa)}` : formatBRL(aff.caixaNecessario)}
-                </strong>
-              </div>
-              <div class="topic-metric-pill">
-                <span>Seu preço máximo</span>
-                <strong class="text-primary">${aff.personalMaxPrice !== null ? formatBRL(aff.personalMaxPrice) : 'Informe renda'}</strong>
-              </div>
-            </div>
-          </div>
-        </div>
+    <article class="today-card today-card-clickable glass-sand today-span-5" data-open-story="bolso" role="button" tabindex="0">
+      <div class="card-top-row" style="flex-wrap:wrap;">
+        <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
+        ${aff.active ? `<span class="pill-tag ${pillCls}" style="font-weight:700;">${escapeHtml(aff.headline)}</span>` : '<span class="pill-tag">Teto pessoal</span>'}
       </div>
 
-      <div class="today-card-dock" style="padding:14px 22px;">
-        <button type="button" class="text-link-btn" id="pocket-preset-btn">Testar R$ 22k + R$ 260k</button>
-        ${aff.active && aff.personalMaxPrice ? `
-          <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-apply-pocket-offer">
-            Aplicar teto (${formatBRL(aff.personalMaxPrice)}) →
-          </button>
-        ` : '<span style="font-size:12px;color:var(--muted-fg);">Conectado à aba Proposta</span>'}
+      <div>
+        <span class="today-story-kicker is-green">TERMÔMETRO DO COMPRADOR</span>
+        <h3 class="today-story-title">Cabe no <span class="accent-word">meu bolso?</span></h3>
+        <p class="card-desc">${aff.active ? escapeHtml(aff.advice) : 'Informe sua renda mensal e caixa hoje para calcular seu teto pessoal sem sufocar o orçamento.'}</p>
+      </div>
+
+      <div class="pocket-meter-box">
+        <div class="pocket-bar-wrap">
+          <div class="pocket-bar-track">
+            <div class="pocket-bar-fill ${fillCls}" style="width:${barWidth}%;"></div>
+            <div class="pocket-limit-mark" style="left:${limitPos}%;"><span class="pocket-limit-lbl">Limite ${aff.limiteRendaPct}%</span></div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted-fg);">
+          <span>Custo mensal real</span>
+          <strong style="color:var(--fg);">${aff.rendaFamiliarMes > 0 ? `${aff.comprometimentoPct}% da renda` : `${formatBRL(aff.comprometimentoMes)}/mês`}</strong>
+        </div>
+        ${aff.personalMaxPrice !== null ? `
+          <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted-fg);">
+            <span>Preço máximo pessoal</span>
+            <strong class="text-primary">${formatBRL(aff.personalMaxPrice)}</strong>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="today-card-expand-bar">
+        <span>${aff.active ? 'Ajustar renda e aplicar teto' : 'Simular minha renda e caixa'}</span>
+        <span class="today-expand-circle">↗</span>
       </div>
     </article>
   `;
@@ -1306,14 +1330,9 @@ function renderAnalysisTopicCards(ev) {
     comparables,
   } = ev;
   const critMap = Object.fromEntries(criteria.map((c) => [c.id, c]));
-  const fmtAdj = (val) => `${val > 0 ? '+' : ''}${Math.round(val * 100)}%`;
-  const auditCues = p.qa?.visualAudit?.detectedCues || [];
-  const v2Details = [];
-  if (v.fAndar) v2Details.push(`Andar ${fmtAdj(v.fAndar)}`);
-  if (v.fSol) v2Details.push(`Sol ${fmtAdj(v.fSol)}`);
-  if (v.fIdade) v2Details.push(`Idade ${fmtAdj(v.fIdade)}`);
-  if (v.fCond) v2Details.push(`Cond/m² ${fmtAdj(v.fCond)}`);
   const ibge = nb?.ibge2022 || null;
+  const activeReformaCount = reforma.items.filter((i) => i.active).length;
+  const docCount = (p.qa?.docAudits || []).length;
 
   return `
     <div class="today-feed">
@@ -1323,12 +1342,12 @@ function renderAnalysisTopicCards(ev) {
           <span class="today-section-kicker">CAPÍTULO 01</span>
           <h2 class="today-section-title">Decisão financeira &amp; <span class="accent-word">valor justo</span></h2>
         </div>
-        <p class="today-section-sub">Valuation hedônico, caixa inicial, bolso pessoal, obra e custo de oportunidade</p>
+        <p class="today-section-sub">Toque em qualquer card para abrir a análise completa e simuladores</p>
       </div>
 
       <div class="today-grid-12">
-        <!-- FEATURED 12-COL SPLIT STORY: TÓPICO 01 -->
-        <article class="today-card glass-card today-span-12">
+        <!-- FEATURED 12-COL COVER: TÓPICO 01 -->
+        <article class="today-card today-card-clickable glass-card today-span-12" data-open-story="valuation" role="button" tabindex="0">
           <div class="card-top-row">
             <div style="display:flex;align-items:center;gap:12px;">
               <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
@@ -1354,151 +1373,104 @@ function renderAnalysisTopicCards(ev) {
                 </div>
               </div>
               ${renderFairPriceGauge(ev)}
-              <div class="topic-metrics-grid">
-                <div class="topic-metric-pill"><span>Ajuste área (${p.m2Min}m²)</span><strong>${fmtAdj(v.fArea)}</strong></div>
-                <div class="topic-metric-pill"><span>Estágio (${p.ent})</span><strong>${fmtAdj(v.fEst)}</strong></div>
-                <div class="topic-metric-pill"><span>Vagas (${p.vagas})</span><strong>${fmtAdj(v.fVagas)}</strong></div>
-                <div class="topic-metric-pill"><span>${v2Details.length ? 'Micro-fatores v2' : 'Referência ITBI'}</span><strong>${v2Details.length ? escapeHtml(v2Details.slice(0, 2).join(' · ')) : `${formatBRL(p.itbi)}/m²`}</strong></div>
-              </div>
             </div>
 
             <div class="today-inset-shelf">
-              <div class="comps-box">
-                <div class="comps-head">
-                  <span>Comparáveis reais · ${escapeHtml(p.bairro)}</span>
-                  <span>${(comparables || []).length} amostras</span>
-                </div>
-                <table class="comps-table">
-                  <thead>
-                    <tr><th>Referência</th><th>Área</th><th>R$/m²</th><th>Status</th></tr>
-                  </thead>
-                  <tbody>
-                    ${(comparables || []).slice(0, 5).map((c) => `
-                      <tr>
-                        <td><strong>${escapeHtml(c.endereco)}</strong><div style="font-size:11px;color:var(--muted-fg);">${c.distM}m · ${c.vagas}v · ${formatBRL(c.preco)}</div></td>
-                        <td class="mono">${c.area}m²</td>
-                        <td class="mono"><strong>${formatBRL(c.pm2)}</strong><div style="font-size:11px;color:${c.vsPropPct <= 0 ? 'var(--primary-deep)' : 'var(--muted-fg)'};">${c.vsPropPct > 0 ? '+' : ''}${c.vsPropPct}%</div></td>
-                        <td><span class="comp-status-pill ${c.status === 'Anúncio ativo' ? 'comp-status-active' : ''}">${escapeHtml(c.status)}</span></td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
+              <div class="comps-head" style="margin-bottom:0;">
+                <span>Comparáveis · ${escapeHtml(p.bairro)}</span>
+                <span>${(comparables || []).length} amostras</span>
               </div>
+              ${(comparables || []).slice(0, 3).map((c) => `
+                <div class="poi-row">
+                  <div>
+                    <strong style="font-size:13px;">${escapeHtml(c.endereco)}</strong>
+                    <div style="font-size:11px;color:var(--muted-fg);">${c.area}m² · ${c.vagas}v · ${escapeHtml(c.status)}</div>
+                  </div>
+                  <div style="text-align:right;">
+                    <strong class="mono" style="font-size:13px;">${formatBRL(c.pm2)}/m²</strong>
+                    <div class="mono" style="font-size:11px;color:${c.vsPropPct <= 0 ? 'var(--primary-deep)' : 'var(--muted-fg)'};">${c.vsPropPct > 0 ? '+' : ''}${c.vsPropPct}%</div>
+                  </div>
+                </div>
+              `).join('')}
             </div>
+          </div>
+
+          <div class="today-card-expand-bar">
+            <span>Ver todos os fatores hedônicos v2 e tabela completa de comparáveis</span>
+            <span class="today-expand-circle">↗</span>
           </div>
         </article>
 
         <!-- ASYMMETRIC ROW: 7-COL CAIXA + 5-COL CABE NO MEU BOLSO -->
-        <article class="today-card glass-volt today-span-7">
+        <article class="today-card today-card-clickable glass-volt today-span-7" data-open-story="caixa" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg></span>
-            <span class="pill-tag">ITBI ${(cash.itbiRate * 100).toFixed(1).replace('.', ',')}%</span>
+            <span class="pill-tag">ITBI ${(cash.itbiRate * 100).toFixed(1).replace('.', ',')}% · ${fin.sistema.toUpperCase()} ${fin.jurosAa.toFixed(1).replace('.', ',')}%</span>
           </div>
           <div>
-            <span class="today-story-kicker is-green">TÓPICO 02 · CONTA REAL DE COMPRA</span>
+            <span class="today-story-kicker is-green">TÓPICO 02 · CONTA REAL &amp; FINANCIAMENTO</span>
             <h3 class="today-story-title">Caixa <span class="accent-word">necessário</span> hoje</h3>
             <div class="topic-kpi text-primary" style="margin-top:8px;">${formatBRL(cash.totalCaixaHoje)}</div>
-            <p class="card-desc">Entrada líquida + ITBI + Cartório (1,35%) + Banco + Reforma.</p>
+            <p class="card-desc">Parcela ${fin.sistema.toUpperCase()}: <strong>${formatBRL(fin.parcAtiva)}/mês</strong> · Economia SAC de ${formatBRL(fin.economiaSac)}${incc?.active ? ` · INCC obra +${formatBRL(incc.extraInccCost)}` : ''}.</p>
           </div>
           ${renderCashBreakdownBar(cash)}
-          ${incc?.active ? `
-            <div class="incc-callout">
-              <strong>⚠ Correção INCC na obra (+${formatBRL(incc.extraInccCost)}):</strong>
-              <span>Saldo financiado corrigido a ${incc.inccAa}% a.a. (BCB) por ~${incc.monthsToKeys} meses até as chaves → saldo estimado de <strong>${formatBRL(incc.balanceAtKeys)}</strong>.</span>
-            </div>
-          ` : ''}
-          <div class="fin-controls">
-            <label class="fin-mini-field"><span>Entrada (%)</span><input type="number" id="fin-entrada" min="5" max="100" step="5" value="${cash.entradaPct}" /></label>
-            <label class="fin-mini-field"><span>FGTS (R$)</span><input type="number" id="fin-fgts" min="0" step="10000" value="${cash.fgtsAplicado}" /></label>
-            <label class="fin-mini-field"><span>Juros (% a.a.)</span><input type="number" id="fin-juros" min="4" max="22" step="0.1" value="${fin.jurosAa}" /></label>
-            <label class="fin-mini-field"><span>Prazo (anos)</span><input type="number" id="fin-anos" min="5" max="35" step="5" value="${fin.anos}" /></label>
-          </div>
-          ${Array.isArray(macro?.bankRates) && macro.bankRates.length ? `
-            <div class="bank-rates-row">
-              <span style="font-size:11px;color:var(--muted-fg);font-weight:600;">Taxas SBPE:</span>
-              ${macro.bankRates.map((bk) => `
-                <button type="button" class="bank-rate-chip ${Math.abs(fin.jurosAa - bk.taxaAa) < 0.06 ? 'is-active' : ''}" data-bank-rate="${bk.taxaAa}" title="${escapeHtml(bk.obs || '')}">
-                  ${escapeHtml(bk.banco.split(' ')[0])} ${bk.taxaAa.toFixed(2).replace('.', ',')}%
-                </button>
-              `).join('')}
-            </div>
-          ` : ''}
-          <div class="fin-compare-row">
-            <button type="button" class="fin-box ${fin.sistema === 'sac' ? 'is-selected' : ''}" data-sistema="sac">
-              <span>Tabela SAC (1ª parc.)</span>
-              <strong>${formatBRL(fin.sacPrim)}/mês</strong>
-              <span class="text-primary" style="font-weight:600;">Economiza ${formatBRL(fin.economiaSac)}</span>
-            </button>
-            <button type="button" class="fin-box ${fin.sistema === 'price' ? 'is-selected' : ''}" data-sistema="price">
-              <span>Tabela Price (fixa)</span>
-              <strong>${formatBRL(fin.priceParc)}/mês</strong>
-              <span>C/ fixo: ${formatBRL(fin.priceParc + rental.custoFixoMes)}</span>
-            </button>
+          <div class="today-card-expand-bar">
+            <span>Simular entrada, FGTS, taxas SBPE dos bancos e SAC vs Price</span>
+            <span class="today-expand-circle">↗</span>
           </div>
         </article>
 
         ${renderBuyerPocketCard(ev)}
 
         <!-- REVERSE ASYMMETRIC ROW: 5-COL YIELD/BCB + 7-COL REFORMA/IA VISUAL -->
-        <article class="today-card glass-sky today-span-5">
+        <article class="today-card today-card-clickable glass-sky today-span-5" data-open-story="yield" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
-            <span class="pill-tag" style="color:var(--sky-deep);">${macro?.source === 'bcb_sgs_live' ? '✓ BCB SGS ao vivo' : 'Macro BCB'} · CDI líq. ${rental.cdiLiquidoAa.toFixed(1).replace('.', ',')}%</span>
+            <span class="pill-tag" style="color:var(--sky-deep);">${macro?.source === 'bcb_sgs_live' ? '✓ BCB ao vivo' : 'Macro BCB'}</span>
           </div>
           <div>
-            <span class="today-story-kicker is-sky">TÓPICO 04 · RETORNO &amp; MACRO BCB</span>
+            <span class="today-story-kicker is-sky">TÓPICO 04 · RETORNO &amp; BCB</span>
             <h3 class="today-story-title">Yield &amp; <span class="accent-word">Comprar vs Alugar</span></h3>
-            <p class="card-desc">Aluguel est. ${formatBRL(rental.alugMes)}/mês → Líq. PF ${formatBRL(rental.alugLiquido)}/mês (após vacância, adm e IR).</p>
+            <p class="card-desc">Aluguel líq. PF ${formatBRL(rental.alugLiquido)}/mês · Break-even em <strong>${rental.breakEvenYears} anos</strong>.</p>
           </div>
           <div style="display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;">
-            <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:15px;font-weight:500;color:var(--muted-fg);">líq. all-in</span></div>
-            <span style="font-size:13px;color:var(--muted-fg);">Bruto ${rental.yieldBrutoAa}% a.a.</span>
+            <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:14px;font-weight:500;color:var(--muted-fg);">líq. all-in</span></div>
+            <span style="font-size:13px;color:var(--muted-fg);">CDI líq. ${rental.cdiLiquidoAa.toFixed(1).replace('.', ',')}%</span>
           </div>
           ${macro ? `
-            <div class="macro-strip" title="Indicadores oficiais Banco Central do Brasil (API SGS)">
+            <div class="macro-strip">
               <div><span>Selic</span><strong>${Number(macro.selicAa).toFixed(2).replace('.', ',')}%</strong></div>
               <div><span>CDI líq.</span><strong>${Number(macro.cdiLiquidoAa).toFixed(2).replace('.', ',')}%</strong></div>
-              <div><span>IPCA 12m</span><strong>${Number(macro.ipca12m).toFixed(2).replace('.', ',')}%</strong></div>
-              <div><span>INCC 12m</span><strong>${Number(macro.incc12m).toFixed(2).replace('.', ',')}%</strong></div>
+              <div><span>IPCA</span><strong>${Number(macro.ipca12m).toFixed(1).replace('.', ',')}%</strong></div>
+              <div><span>INCC</span><strong>${Number(macro.incc12m).toFixed(1).replace('.', ',')}%</strong></div>
             </div>
           ` : ''}
-          ${renderBuyVsRentChart(rental)}
+          <div class="today-card-expand-bar">
+            <span>Abrir projeção de 5 anos (Comprar vs Alugar)</span>
+            <span class="today-expand-circle">↗</span>
+          </div>
         </article>
 
-        <article class="today-card glass-sage today-span-7">
+        <article class="today-card today-card-clickable glass-sage today-span-7" data-open-story="reforma" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14.7 6.3 1 1-9.4 9.4-3.3.3.3-3.3 9.4-9.4 1 1z"/><path d="M18 2 22 6"/></svg></span>
             <span class="topic-score-badge">${critMap.arq.score}/10</span>
           </div>
           <div>
-            <span class="today-story-kicker is-green">TÓPICO 03 · ARQUITETURA, OBRA &amp; IA VISUAL</span>
+            <span class="today-story-kicker is-green">TÓPICO 03 · OBRA &amp; IA VISUAL</span>
             <h3 class="today-story-title">Reforma &amp; <span class="accent-word">All-In</span></h3>
-            <p class="card-desc">Marque o que precisará fazer ou envie fotos para calibrar o orçamento automaticamente.</p>
+            <p class="card-desc">${activeReformaCount} de 6 itens selecionados · Custo All-In ${critMap.arq.metrics[0].value} frente ao teto do bairro.</p>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
             <div class="topic-kpi">${formatBRL(reforma.reformaTotal)}</div>
-            <span class="pill-tag">All-In ${critMap.arq.metrics[0].value}</span>
+            <span class="pill-tag">Margem all-in ${critMap.arq.metrics[3].value}</span>
           </div>
-          <div class="reforma-photo-bar">
-            <span><strong>IA Visual nas fotos:</strong> detecta luz natural, estado de acabamento e sugere itens de reforma.</span>
-            <label class="itbi-csv-upload-btn" style="padding:6px 12px;">
-              <input type="file" id="reforma-photo-input" accept="image/*" multiple hidden />
-              <span>+ Analisar fotos</span>
-            </label>
+          <div class="today-cover-chips">
+            ${reforma.items.filter((i) => i.active).slice(0, 4).map((i) => `<span class="today-cover-chip is-ok">✓ ${escapeHtml(i.label.split(',')[0])} (${formatBRL(i.cost)})</span>`).join('')}
           </div>
-          ${auditCues.length ? `
-            <div style="padding:10px 14px;border-radius:14px;background:rgba(255,255,255,0.74);border:1px solid rgba(59,141,66,0.20);font-size:12.5px;color:var(--muted-fg);">
-              <strong style="color:var(--primary-deep);">Auditoria Visual / Texto:</strong> ${escapeHtml(auditCues.slice(0, 3).join(' · '))}
-            </div>
-          ` : ''}
-          <div class="reforma-grid">
-            ${reforma.items.map((it) => `
-              <label class="reforma-item">
-                <input type="checkbox" data-reforma-id="${it.id}" ${it.active ? 'checked' : ''} />
-                <span style="font-weight:500;">${escapeHtml(it.label)}</span>
-                <span class="reforma-cost">${formatBRL(it.cost)}</span>
-              </label>
-            `).join('')}
+          <div class="today-card-expand-bar">
+            <span>Personalizar itens de reforma ou enviar fotos para IA Visual</span>
+            <span class="today-expand-circle">↗</span>
           </div>
         </article>
       </div>
@@ -1513,14 +1485,14 @@ function renderAnalysisTopicCards(ev) {
       </div>
 
       <div class="today-grid-12">
-        <!-- FEATURED 12-COL MAP STORY: TÓPICO 05 -->
-        <article class="today-card glass-card today-span-12">
+        <!-- FEATURED 12-COL COVER: LOCALIZAÇÃO & RISCO NO LOTE -->
+        <article class="today-card today-card-clickable glass-card today-span-12" data-open-story="localizacao" role="button" tabindex="0">
           <div class="card-top-row">
             <div style="display:flex;align-items:center;gap:12px;">
               <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
               <div>
                 <span class="today-story-kicker is-green">EXPLORE O ENTORNO · TÓPICO 05 · RAIO 500M / 800M</span>
-                <h3 class="today-story-title today-story-title-lg">Localização &amp; <span class="accent-word">Walk Score</span></h3>
+                <h3 class="today-story-title today-story-title-lg">Localização, Mini-Mapa &amp; <span class="accent-word">Risco no Lote</span></h3>
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:10px;">
@@ -1529,49 +1501,24 @@ function renderAnalysisTopicCards(ev) {
             </div>
           </div>
 
-          <div class="today-split-map">
-            <div class="today-split-col">
-              <div id="minimap-slot">
-                ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter)}
-              </div>
+          <p class="card-desc">${escapeHtml(critMap.geo.detail)}</p>
+          ${lotGeoRisk ? `
+            <div class="today-cover-chips">
+              <span class="today-cover-chip ${lotGeoRisk.noiseLevel === 'alto' ? 'is-warn' : 'is-ok'}">Ruído viário: ${lotGeoRisk.noiseLevel}</span>
+              <span class="today-cover-chip ${lotGeoRisk.verticalizationRisk === 'alto' ? 'is-warn' : 'is-ok'}">Nova torre / vista: ${lotGeoRisk.verticalizationRisk === 'alto' ? 'Alto (ZEU)' : 'Controlado'}</span>
+              <span class="today-cover-chip ${lotGeoRisk.flightCorridor ? 'is-warn' : 'is-ok'}">Rota aérea: ${lotGeoRisk.flightCorridor ? 'Cone próximo' : 'Livre'}</span>
+              <span class="today-cover-chip ${lotGeoRisk.microFloodRisk === 'atencao' ? 'is-warn' : 'is-ok'}">Drenagem: ${lotGeoRisk.microFloodRisk === 'atencao' ? 'Atenção' : 'Regular'}</span>
             </div>
+          ` : ''}
 
-            <div class="today-split-col">
-              <p class="card-desc">${escapeHtml(critMap.geo.detail)}</p>
-              ${lotGeoRisk ? `
-                <div class="georisk-grid">
-                  <div class="georisk-pill ${lotGeoRisk.noiseLevel === 'alto' ? 'is-warn' : lotGeoRisk.noiseLevel === 'baixo' ? 'is-ok' : ''}" title="${escapeHtml(lotGeoRisk.noiseDetail)}">
-                    <span>Ruído viário (via arterial)</span>
-                    <strong>${lotGeoRisk.noiseLevel === 'alto' ? 'Alto' : lotGeoRisk.noiseLevel === 'moderado' ? 'Moderado' : 'Baixo'}${lotGeoRisk.nearestArterialM ? ` · ~${lotGeoRisk.nearestArterialM}m` : ''}</strong>
-                  </div>
-                  <div class="georisk-pill ${lotGeoRisk.verticalizationRisk === 'alto' ? 'is-warn' : 'is-ok'}" title="${escapeHtml(lotGeoRisk.verticalizationDetail)}">
-                    <span>Risco nova torre / vista</span>
-                    <strong>${lotGeoRisk.verticalizationRisk === 'alto' ? 'Alto (Eixo ZEU)' : 'Controlado'}</strong>
-                  </div>
-                  <div class="georisk-pill ${lotGeoRisk.flightCorridor ? 'is-warn' : 'is-ok'}" title="${escapeHtml(lotGeoRisk.flightCorridor || 'Fora dos cones principais de aproximação')}">
-                    <span>Rota aérea</span>
-                    <strong>${lotGeoRisk.flightCorridor ? 'Atenção (cone aéreo)' : 'Livre'}</strong>
-                  </div>
-                  <div class="georisk-pill ${lotGeoRisk.microFloodRisk === 'atencao' ? 'is-warn' : 'is-ok'}">
-                    <span>Micro-drenagem</span>
-                    <strong>${lotGeoRisk.microFloodRisk === 'atencao' ? 'Atenção hídrica' : 'Regular'}</strong>
-                  </div>
-                </div>
-              ` : ''}
-              <div class="poi-list">
-                ${(p.qa?.osmPois || []).slice(0, 4).map((poi) => `
-                  <div class="poi-row">
-                    <strong>${escapeHtml(poi.name)}</strong>
-                    <span class="mono" style="font-size:12px;color:var(--muted-fg);">${poi.distM}m · ${poi.walkMin} min a pé</span>
-                  </div>
-                `).join('')}
-              </div>
-            </div>
+          <div class="today-card-expand-bar">
+            <span>Abrir mini-mapa interativo (500m / 800m), filtros de POIs e riscos da quadra</span>
+            <span class="today-expand-circle">↗</span>
           </div>
         </article>
 
         <!-- iOS "COLEÇÃO DE HOJE" 3-CARD TRIO (4 + 4 + 4) -->
-        <article class="today-card glass-sand today-span-4">
+        <article class="today-card today-card-clickable glass-sand today-span-4" data-open-story="condominio" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/></svg></span>
             <span class="topic-score-badge">${critMap.cnd.score}/10</span>
@@ -1579,15 +1526,16 @@ function renderAnalysisTopicCards(ev) {
           <div>
             <span class="today-story-kicker">TÓPICO 06 · CUSTO FIXO</span>
             <h3 class="today-story-title today-story-title-sm">Condomínio &amp; <span class="accent-word">IPTU</span></h3>
-            <p class="card-desc">${escapeHtml(critMap.cnd.detail)}</p>
           </div>
           <div class="topic-kpi">${formatBRL(rental.custoFixoMes)}<span style="font-size:14px;color:var(--muted-fg);">/mês</span></div>
-          <div class="topic-metrics-grid" style="margin-top:auto;">
-            ${critMap.cnd.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+          <p class="card-desc">Peso de <strong>${rental.pesoSobreAlug}%</strong> sobre o aluguel · Cond. R$ ${rental.condM2.toFixed(2).replace('.', ',')}/m².</p>
+          <div class="today-card-expand-bar">
+            <span>Detalhar fixos</span>
+            <span class="today-expand-circle">↗</span>
           </div>
         </article>
 
-        <article class="today-card glass-card today-span-4">
+        <article class="today-card today-card-clickable glass-card today-span-4" data-open-story="liquidez" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-sand"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
             <span class="topic-score-badge">${critMap.liq.score}/10</span>
@@ -1597,59 +1545,37 @@ function renderAnalysisTopicCards(ev) {
             <h3 class="today-story-title today-story-title-sm">Liquidez &amp; <span class="accent-word">Revenda</span></h3>
           </div>
           <div class="topic-kpi">${scores.liquidezVelocidade}</div>
-          <div class="topic-metrics-grid">
-            ${critMap.liq.metrics.slice(0, 2).map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+          <p class="card-desc">${escapeHtml(nb.demandLabel || 'Residencial')}${ibge ? ` · Renda média ${formatBRL(ibge.rendaDomiciliarMedia)}` : ''}.</p>
+          <div class="today-card-expand-bar">
+            <span>Abrir Censo IBGE 2022</span>
+            <span class="today-expand-circle">↗</span>
           </div>
-          ${ibge ? `
-            <div class="ibge-box" style="margin-top:auto;">
-              <div class="ibge-head">
-                <span>Censo IBGE 2022</span>
-                <span class="pill-tag" style="padding:2px 8px;font-size:10.5px;">${escapeHtml(nb.demandLabel || 'Residencial')}</span>
-              </div>
-              <div class="ibge-metrics">
-                <div class="topic-metric-pill"><span>Renda domiciliar</span><strong>${formatBRL(ibge.rendaDomiciliarMedia)}</strong></div>
-                <div class="topic-metric-pill"><span>Densidade</span><strong>${Number(ibge.densidadeHabKm2).toLocaleString('pt-BR')}/km²</strong></div>
-                <div class="topic-metric-pill"><span>1 pessoa</span><strong>${ibge.domicilios1pPct}%</strong></div>
-                <div class="topic-metric-pill"><span>Cresc. 10a</span><strong class="text-primary">+${ibge.crescimentoPop10aPct}%</strong></div>
-              </div>
-            </div>
-          ` : ''}
         </article>
 
-        <article class="today-card glass-sky today-span-4">
+        <article class="today-card today-card-clickable glass-sky today-span-4" data-open-story="shortstay" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
             <span class="topic-score-badge">${critMap.abnb.score}/10</span>
           </div>
           <div>
-            <span class="today-story-kicker is-sky">TÓPICO 09 · ${escapeHtml((shortStay.demandLabel || 'TEMPORADA').toUpperCase())}</span>
+            <span class="today-story-kicker is-sky">TÓPICO 09 · TEMPORADA</span>
             <h3 class="today-story-title today-story-title-sm">Potencial <span class="accent-word">Short-Stay</span></h3>
           </div>
-          ${(p.qa?.docAudits || []).some((d) => d.shortStayBlocked) ? `
-            <div class="confidence-boost-bar" style="background:rgba(253,229,225,0.85);border-color:rgba(201,59,43,0.28);color:var(--danger);padding:8px 12px;font-size:12px;">
-              <strong>⚠ Ata/Convenção:</strong> indica proibição de Airbnb neste condomínio.
-            </div>
-          ` : ''}
           <div class="topic-kpi text-primary">${formatBRL(shortStay.liquidoMes)}<span style="font-size:14px;color:var(--muted-fg);">/mês líq.</span></div>
-          <div class="topic-metrics-grid">
-            ${critMap.abnb.metrics.slice(0, 2).map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
-          </div>
           ${Array.isArray(shortStay.seasonality12m) && shortStay.seasonality12m.length === 12 ? `
-            <div class="season-box" style="margin-top:auto;">
-              <div class="season-head">
-                <span>Sazonalidade 12m</span>
-                <span style="color:var(--primary-deep);">${shortStay.lowOccPct}%–${shortStay.peakOccPct}%</span>
-              </div>
-              <div class="season-bars">
-                ${shortStay.seasonality12m.map((m) => `
-                  <div class="season-col" title="${m.month}: ${m.occPct}% de ocupação estimada">
-                    <div class="season-bar ${m.occPct >= shortStay.peakOccPct - 4 ? 'is-peak' : ''}" style="height:${Math.max(20, Math.round((m.occPct / 95) * 100))}%;"></div>
-                    <span>${m.month[0]}</span>
-                  </div>
-                `).join('')}
-              </div>
+            <div class="season-bars" style="height:40px;">
+              ${shortStay.seasonality12m.map((m) => `
+                <div class="season-col">
+                  <div class="season-bar ${m.occPct >= shortStay.peakOccPct - 4 ? 'is-peak' : ''}" style="height:${Math.max(20, Math.round((m.occPct / 95) * 100))}%;"></div>
+                  <span>${m.month[0]}</span>
+                </div>
+              `).join('')}
             </div>
           ` : ''}
+          <div class="today-card-expand-bar">
+            <span>Ver sazonalidade 12m</span>
+            <span class="today-expand-circle">↗</span>
+          </div>
         </article>
       </div>
 
@@ -1659,11 +1585,11 @@ function renderAnalysisTopicCards(ev) {
           <span class="today-section-kicker">CAPÍTULO 03</span>
           <h2 class="today-section-title">Due diligence &amp; <span class="accent-word">mesa de negociação</span></h2>
         </div>
-        <p class="today-section-sub">Leitor de matrícula/atas em PDF, radar temporal de preço e argumentos para oferta</p>
+        <p class="today-section-sub">Leitor de matrícula/atas em PDF, radar de preço e argumentos para oferta</p>
       </div>
 
       <div class="today-grid-12">
-        <article class="today-card glass-card today-span-6">
+        <article class="today-card today-card-clickable glass-card today-span-6" data-open-story="juridico" role="button" tabindex="0">
           <div class="card-top-row">
             <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
             <span class="topic-score-badge">${critMap.jur.score}/10</span>
@@ -1671,43 +1597,20 @@ function renderAnalysisTopicCards(ev) {
           <div>
             <span class="today-story-kicker is-green">TÓPICO 08 · DUE DILIGENCE &amp; PDF</span>
             <h3 class="today-story-title">Segurança <span class="accent-word">Jurídica</span></h3>
-            <p class="card-desc">${escapeHtml(critMap.jur.detail)}</p>
+            <p class="card-desc">${docCount > 0 ? `${docCount} documento(s) auditado(s) — toque para inspecionar alertas de matrícula/ata.` : 'Envie Matrícula, Ata de Condomínio ou Memorial em PDF para detectar penhoras, rateios extras e regras.'}</p>
           </div>
-          <div class="topic-metrics-grid">
-            ${critMap.jur.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+          <div class="today-cover-chips">
+            <span class="today-cover-chip">${escapeHtml(p.ent || p.est)}</span>
+            <span class="today-cover-chip">ITBI ${(cash.itbiRate * 100).toFixed(1).replace('.', ',')}%</span>
+            <span class="today-cover-chip ${docCount > 0 ? 'is-ok' : ''}">${docCount > 0 ? `✓ ${docCount} PDF auditado` : 'Leitor PDF pronto'}</span>
           </div>
-          <div class="doc-audit-box" style="margin-top:auto;">
-            <div class="doc-actions-row">
-              <label class="doc-upload-pill">
-                <input type="file" id="doc-pdf-input" accept=".pdf,.txt,.md" hidden />
-                <span>+ Auditar PDF (Matrícula · Ata · Memorial)</span>
-              </label>
-              ${(p.qa?.docAudits || []).length ? `<button type="button" class="text-link-btn" id="btn-clear-doc-audits">Limpar docs</button>` : ''}
-            </div>
-            <div class="doc-sample-row">
-              <span style="font-size:11.5px;color:var(--muted-fg);font-weight:600;">Testar exemplo:</span>
-              ${SAMPLE_DOCUMENTS.map((s) => `<button type="button" class="doc-sample-chip" data-sample-doc="${s.id}">${escapeHtml(s.label)}</button>`).join('')}
-            </div>
-            ${(p.qa?.docAudits || []).length ? `
-              <div class="doc-findings-list">
-                ${(p.qa.docAudits).flatMap((doc) =>
-                  (doc.findings || []).slice(0, 4).map((f) => `
-                    <div class="signal-pill-card signal-${f.type}">
-                      <span class="signal-dot"></span>
-                      <div>
-                        <strong>${escapeHtml(f.tag)}</strong>
-                        <p>${escapeHtml(f.detail)}</p>
-                        ${f.excerpt ? `<div class="doc-excerpt">${escapeHtml(f.excerpt)}</div>` : ''}
-                      </div>
-                    </div>
-                  `)
-                ).join('')}
-              </div>
-            ` : '<span style="font-size:12.5px;color:var(--muted-fg);">Detecta automaticamente penhora, alienação fiduciária, rateio extra, inadimplência alta, proibição de Airbnb e entrega no contrapiso.</span>'}
+          <div class="today-card-expand-bar">
+            <span>Abrir auditor de PDF (Matrícula · Ata · Memorial)</span>
+            <span class="today-expand-circle">↗</span>
           </div>
         </article>
 
-        <article class="today-card today-card-with-dock glass-volt today-span-6">
+        <article class="today-card today-card-with-dock today-card-clickable glass-volt today-span-6" data-open-story="negociacao" role="button" tabindex="0">
           <div class="today-card-inner">
             <div class="card-top-row">
               <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span>
@@ -1716,34 +1619,17 @@ function renderAnalysisTopicCards(ev) {
             <div>
               <span class="today-story-kicker is-green">TÓPICO 10 · RADAR DE PREÇO &amp; SINAIS</span>
               <h3 class="today-story-title">Sinais &amp; <span class="accent-word">Negociação</span></h3>
-              <p class="card-desc">${escapeHtml(critMap.neg.detail)}</p>
+              <p class="card-desc">${priceHistory ? escapeHtml(priceHistory.motivationSignal) : escapeHtml(critMap.neg.summary)}</p>
             </div>
-            ${priceHistory ? `
-              <div class="price-history-banner">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <strong style="color:var(--primary-deep);">Radar de Preço (${priceHistory.count} ${priceHistory.count === 1 ? 'captura' : 'capturas'}${priceHistory.daysTracked > 0 ? ` · ${priceHistory.daysTracked}d` : ''})</strong>
-                  ${priceHistory.priceDropPct < 0 ? `<span class="comp-status-pill">${priceHistory.priceDropPct}% desde 1ª captura</span>` : ''}
-                </div>
-                <span style="color:var(--muted-fg);">${escapeHtml(priceHistory.motivationSignal)}</span>
-              </div>
-            ` : ''}
-            <div class="signals-grid">
-              ${signals.slice(0, 5).map((s) => `
-                <div class="signal-pill-card signal-${s.type}">
-                  <span class="signal-dot"></span>
-                  <div><strong>${escapeHtml(s.tag)}</strong><p>${escapeHtml(s.detail)}</p></div>
-                </div>
-              `).join('')}
+            <div class="today-cover-chips">
+              ${signals.slice(0, 3).map((s) => `<span class="today-cover-chip ${s.type === 'green' ? 'is-ok' : s.type === 'warn' || s.type === 'red' ? 'is-warn' : ''}">${escapeHtml(s.tag)}</span>`).join('')}
             </div>
           </div>
 
-          <div class="today-card-dock" style="padding:16px 24px;">
-            <div class="today-dock-copy">
-              <strong>Pronto para negociar?</strong>
-              <p>Alvo ${formatBRL(ev.negotiation.anchorOffer)} · Mensagem WhatsApp pronta</p>
-            </div>
+          <div class="today-card-dock" style="padding:14px 22px;">
+            <span style="font-size:13px;font-weight:600;color:var(--primary-deep);">Ver todos os sinais e radar ↗</span>
             <button type="button" class="btn-pill btn-pill-primary btn-sm" id="card-go-proposta">
-              Abrir Proposta →
+              Proposta ${formatBRL(ev.negotiation.anchorOffer)} →
             </button>
           </div>
         </article>
@@ -1766,7 +1652,7 @@ function renderAnalysisTopicCards(ev) {
 function renderItbiHeatmapCard(ev) {
   const heatmap = buildStreetHeatmap(ev.property, ev.neighborhood, state.itbiCsvRows);
   return `
-    <article class="today-card glass-card heatmap-card-full" style="margin-top:0;">
+    <article class="today-card today-card-clickable glass-card heatmap-card-full" style="margin-top:0;" data-open-story="itbi" role="button" tabindex="0">
       <div class="card-top-row" style="flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:12px;">
           <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg></span>
@@ -1777,15 +1663,511 @@ function renderItbiHeatmapCard(ev) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <span class="pill-tag">Mediana ITBI: <strong>${formatBRL(heatmap.medianItbiPm2)}/m²</strong></span>
-          <span class="pill-tag" style="color:var(--primary-deep);">Spread médio escritura: <strong>${heatmap.avgSpreadPct}%</strong></span>
+          <span class="pill-tag" style="color:var(--primary-deep);">Spread escritura: <strong>${heatmap.avgSpreadPct}%</strong></span>
         </div>
       </div>
-      <p class="card-desc">Clique nos eixos de rua abaixo para comparar o <strong>valor real escriturado no cartório (ITBI)</strong> contra o preço pedido nos anúncios — ou importe uma planilha CSV oficial de ITBI da Prefeitura.</p>
-      <div id="heatmap-slot">
-        ${renderStreetHeatmapWidget(heatmap, state.selectedStreetIdx)}
+
+      <div class="itbi-quartiles-row">
+        <div class="topic-metric-pill"><span>ITBI P25 (Piso real)</span><strong>${formatBRL(heatmap.p25ItbiPm2)}/m²</strong></div>
+        <div class="topic-metric-pill"><span>Mediana ITBI (P50)</span><strong class="text-primary">${formatBRL(heatmap.medianItbiPm2)}/m²</strong></div>
+        <div class="topic-metric-pill"><span>ITBI P75 (Teto real)</span><strong>${formatBRL(heatmap.p75ItbiPm2)}/m²</strong></div>
+      </div>
+
+      <div class="today-card-expand-bar">
+        <span>Explorar mapa de calor por rua, série 24m e importar CSV oficial da Prefeitura</span>
+        <span class="today-expand-circle">↗</span>
       </div>
     </article>
   `;
+}
+
+function renderActiveStorySheet(ev, opts = {}) {
+  const slot = document.getElementById('today-story-content');
+  const panel = document.getElementById('today-story-panel');
+  if (!slot || !ev || !state.activeStoryId) return;
+  const prevScroll = opts.preserveScroll && panel ? panel.scrollTop : 0;
+
+  const idx = TODAY_STORY_META.findIndex((s) => s.id === state.activeStoryId);
+  const meta = TODAY_STORY_META[idx] || TODAY_STORY_META[0];
+  const prevMeta = idx > 0 ? TODAY_STORY_META[idx - 1] : null;
+  const nextMeta = idx < TODAY_STORY_META.length - 1 ? TODAY_STORY_META[idx + 1] : null;
+  const detail = buildStorySheetParts(meta.id, ev);
+
+  slot.innerHTML = `
+    <div class="today-sheet-banner today-sheet-banner-${meta.tone}">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="today-story-kicker is-green" style="margin:0;">${escapeHtml(detail.kicker)}</span>
+        ${detail.badge ? `<span class="topic-score-badge" style="font-size:13px;padding:4px 12px;">${escapeHtml(detail.badge)}</span>` : ''}
+      </div>
+      <h2 class="today-story-title today-story-title-lg" id="today-sheet-title">${detail.titleHtml}</h2>
+      <p class="card-desc" style="margin:0;">${detail.subtitleHtml}</p>
+    </div>
+
+    <div class="today-sheet-body">
+      ${detail.bodyHtml}
+    </div>
+
+    <div class="today-sheet-nav">
+      ${prevMeta ? `<button type="button" class="today-sheet-nav-btn" data-sheet-nav="${prevMeta.id}">← ${escapeHtml(prevMeta.label)}</button>` : '<span></span>'}
+      <span style="font-size:12px;color:var(--muted-fg);font-weight:600;">${idx + 1} de ${TODAY_STORY_META.length}</span>
+      ${nextMeta ? `<button type="button" class="today-sheet-nav-btn" data-sheet-nav="${nextMeta.id}">${escapeHtml(nextMeta.label)} →</button>` : '<span></span>'}
+    </div>
+  `;
+
+  if (panel) panel.scrollTop = prevScroll;
+}
+
+function buildStorySheetParts(storyId, ev) {
+  const {
+    property: p,
+    neighborhood: nb,
+    valuation: v,
+    cash,
+    incc,
+    macro,
+    financing: fin,
+    rental,
+    reforma,
+    shortStay,
+    lotGeoRisk,
+    priceHistory,
+    walkScore,
+    scores,
+    criteria,
+    signals,
+    comparables,
+    affordability: aff,
+  } = ev;
+  const critMap = Object.fromEntries(criteria.map((c) => [c.id, c]));
+  const fmtAdj = (val) => `${val > 0 ? '+' : ''}${Math.round(val * 100)}%`;
+  const auditCues = p.qa?.visualAudit?.detectedCues || [];
+  const ibge = nb?.ibge2022 || null;
+
+  if (storyId === 'valuation') {
+    const v2Details = [];
+    if (v.fAndar) v2Details.push(`Andar ${fmtAdj(v.fAndar)}`);
+    if (v.fSol) v2Details.push(`Sol ${fmtAdj(v.fSol)}`);
+    if (v.fIdade) v2Details.push(`Idade ${fmtAdj(v.fIdade)}`);
+    if (v.fCond) v2Details.push(`Cond/m² ${fmtAdj(v.fCond)}`);
+    return {
+      kicker: 'TÓPICO 01 · VALUATION HEDÔNICO V2 & COMPARÁVEIS',
+      badge: `${critMap.fin.score}/10`,
+      titleHtml: 'Preço &amp; <span class="accent-word">Valor Justo</span>',
+      subtitleHtml: `${v.faixaLabel} (${v.diffFairPct > 0 ? '+' : ''}${v.diffFairPct}% vs justo) · Faixa estatística P25–P75: <strong>${formatBRL(v.fairP25)} – ${formatBRL(v.fairP75)}</strong>.`,
+      bodyHtml: `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
+          <div>
+            <span style="font-size:12.5px;color:var(--muted-fg);">Pedido (${formatBRL(p.pm2)}/m²)</span>
+            <div class="topic-kpi">${formatBRL(p.preco)}</div>
+          </div>
+          <div style="text-align:right;">
+            <span style="font-size:12.5px;color:var(--primary-deep);font-weight:600;">Justo hedônico</span>
+            <div class="topic-kpi text-primary">${formatBRL(v.fairMid)}</div>
+          </div>
+        </div>
+        ${renderFairPriceGauge(ev)}
+        <div class="topic-metrics-grid">
+          <div class="topic-metric-pill"><span>Ajuste área (${p.m2Min}m²)</span><strong>${fmtAdj(v.fArea)}</strong></div>
+          <div class="topic-metric-pill"><span>Estágio (${p.ent})</span><strong>${fmtAdj(v.fEst)}</strong></div>
+          <div class="topic-metric-pill"><span>Vagas (${p.vagas})</span><strong>${fmtAdj(v.fVagas)}</strong></div>
+          <div class="topic-metric-pill"><span>${v2Details.length ? 'Micro-fatores v2' : 'Referência ITBI'}</span><strong>${v2Details.length ? escapeHtml(v2Details.join(' · ')) : `${formatBRL(p.itbi)}/m²`}</strong></div>
+        </div>
+        <div class="comps-box">
+          <div class="comps-head">
+            <span>Comparáveis reais · Micro-região ${escapeHtml(p.bairro)}</span>
+            <span>${(comparables || []).length} amostras</span>
+          </div>
+          <table class="comps-table">
+            <thead>
+              <tr><th>Referência</th><th>Área</th><th>R$/m²</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              ${(comparables || []).map((c) => `
+                <tr>
+                  <td><strong>${escapeHtml(c.endereco)}</strong><div style="font-size:11px;color:var(--muted-fg);">${c.distM}m · ${c.vagas}v · ${formatBRL(c.preco)}</div></td>
+                  <td class="mono">${c.area}m²</td>
+                  <td class="mono"><strong>${formatBRL(c.pm2)}</strong><div style="font-size:11px;color:${c.vsPropPct <= 0 ? 'var(--primary-deep)' : 'var(--muted-fg)'};">${c.vsPropPct > 0 ? '+' : ''}${c.vsPropPct}%</div></td>
+                  <td><span class="comp-status-pill ${c.status === 'Anúncio ativo' ? 'comp-status-active' : ''}">${escapeHtml(c.status)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'caixa') {
+    return {
+      kicker: 'TÓPICO 02 · CONTA REAL DE COMPRA & FINANCIAMENTO',
+      badge: `ITBI ${(cash.itbiRate * 100).toFixed(1).replace('.', ',')}%`,
+      titleHtml: 'Caixa <span class="accent-word">necessário</span> hoje',
+      subtitleHtml: 'Entrada líquida + ITBI + Cartório (1,35%) + Banco + Reforma — simule entrada, FGTS e taxas SBPE.',
+      bodyHtml: `
+        <div class="topic-kpi text-primary">${formatBRL(cash.totalCaixaHoje)}</div>
+        ${renderCashBreakdownBar(cash)}
+        ${incc?.active ? `
+          <div class="incc-callout">
+            <strong>⚠ Correção INCC na obra (+${formatBRL(incc.extraInccCost)}):</strong>
+            <span>Saldo financiado corrigido a ${incc.inccAa}% a.a. (BCB) por ~${incc.monthsToKeys} meses até as chaves → saldo estimado de <strong>${formatBRL(incc.balanceAtKeys)}</strong>.</span>
+          </div>
+        ` : ''}
+        <div class="fin-controls">
+          <label class="fin-mini-field"><span>Entrada (%)</span><input type="number" id="fin-entrada" min="5" max="100" step="5" value="${cash.entradaPct}" /></label>
+          <label class="fin-mini-field"><span>FGTS (R$)</span><input type="number" id="fin-fgts" min="0" step="10000" value="${cash.fgtsAplicado}" /></label>
+          <label class="fin-mini-field"><span>Juros (% a.a.)</span><input type="number" id="fin-juros" min="4" max="22" step="0.1" value="${fin.jurosAa}" /></label>
+          <label class="fin-mini-field"><span>Prazo (anos)</span><input type="number" id="fin-anos" min="5" max="35" step="5" value="${fin.anos}" /></label>
+        </div>
+        ${Array.isArray(macro?.bankRates) && macro.bankRates.length ? `
+          <div class="bank-rates-row">
+            <span style="font-size:11.5px;color:var(--muted-fg);font-weight:600;">Taxas SBPE (1 clique):</span>
+            ${macro.bankRates.map((bk) => `
+              <button type="button" class="bank-rate-chip ${Math.abs(fin.jurosAa - bk.taxaAa) < 0.06 ? 'is-active' : ''}" data-bank-rate="${bk.taxaAa}" title="${escapeHtml(bk.obs || '')}">
+                ${escapeHtml(bk.banco)} ${bk.taxaAa.toFixed(2).replace('.', ',')}%
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+        <div class="fin-compare-row">
+          <button type="button" class="fin-box ${fin.sistema === 'sac' ? 'is-selected' : ''}" data-sistema="sac">
+            <span>Tabela SAC (1ª parc.)</span>
+            <strong>${formatBRL(fin.sacPrim)}/mês</strong>
+            <span class="text-primary" style="font-weight:600;">Economiza ${formatBRL(fin.economiaSac)}</span>
+          </button>
+          <button type="button" class="fin-box ${fin.sistema === 'price' ? 'is-selected' : ''}" data-sistema="price">
+            <span>Tabela Price (fixa)</span>
+            <strong>${formatBRL(fin.priceParc)}/mês</strong>
+            <span>C/ fixo: ${formatBRL(fin.priceParc + rental.custoFixoMes)}</span>
+          </button>
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'bolso') {
+    const barWidth = aff.active && aff.rendaFamiliarMes > 0 ? Math.min(100, Math.round((aff.comprometimentoPct / 50) * 100)) : 0;
+    const limitPos = Math.round((aff.limiteRendaPct / 50) * 100);
+    const fillCls = aff.statusRenda === 'confortavel' ? 'pocket-fill-ok' : aff.statusRenda === 'atencao' ? 'pocket-fill-warn' : 'pocket-fill-danger';
+    return {
+      kicker: 'TERMÔMETRO · TETO PESSOAL DO COMPRADOR',
+      badge: aff.active ? aff.headline : 'Opcional · Local',
+      titleHtml: 'Cabe no <span class="accent-word">meu bolso?</span>',
+      subtitleHtml: escapeHtml(aff.advice),
+      bodyHtml: `
+        <div class="pocket-inputs-row">
+          <label class="field-box">
+            <span>Renda familiar mensal (R$)</span>
+            <input type="number" id="pocket-renda" min="0" step="1000" placeholder="Ex: 24000" value="${aff.rendaFamiliarMes || ''}" />
+          </label>
+          <label class="field-box">
+            <span>Caixa disponível hoje (R$)</span>
+            <input type="number" id="pocket-caixa" min="0" step="10000" placeholder="Ex: 320000" value="${aff.caixaDisponivel || ''}" />
+          </label>
+        </div>
+        <div class="pocket-meter-box">
+          <div class="pocket-bar-wrap">
+            <div class="pocket-bar-track">
+              <div class="pocket-bar-fill ${fillCls}" style="width:${barWidth}%;"></div>
+              <div class="pocket-limit-mark" style="left:${limitPos}%;"><span class="pocket-limit-lbl">Limite ${aff.limiteRendaPct}%</span></div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted-fg);">
+            <span>Comprometimento real (Parcela + Cond. + IPTU)</span>
+            <strong style="color:var(--fg);">${aff.rendaFamiliarMes > 0 ? `${aff.comprometimentoPct}% (${formatBRL(aff.comprometimentoMes)}/mês)` : `${formatBRL(aff.comprometimentoMes)}/mês`}</strong>
+          </div>
+          <div class="topic-metrics-grid">
+            <div class="topic-metric-pill">
+              <span>${aff.caixaDisponivel > 0 ? (aff.folgaCaixa >= 0 ? 'Folga de caixa hoje' : 'Déficit de caixa hoje') : 'Caixa necessário hoje'}</span>
+              <strong style="color:${aff.caixaDisponivel > 0 ? (aff.folgaCaixa >= 0 ? 'var(--primary-deep)' : 'var(--danger)') : 'var(--fg)'};">
+                ${aff.caixaDisponivel > 0 ? `${aff.folgaCaixa >= 0 ? '+' : ''}${formatBRL(aff.folgaCaixa)}` : formatBRL(aff.caixaNecessario)}
+              </strong>
+            </div>
+            <div class="topic-metric-pill">
+              <span>Preço máximo pessoal</span>
+              <strong class="text-primary">${aff.personalMaxPrice !== null ? formatBRL(aff.personalMaxPrice) : 'Informe renda/caixa'}</strong>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
+          <button type="button" class="text-link-btn" id="pocket-preset-btn">Testar com R$ 22k/mês + R$ 260k caixa</button>
+          ${aff.active && aff.personalMaxPrice ? `
+            <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-apply-pocket-offer">
+              Aplicar meu teto (${formatBRL(aff.personalMaxPrice)}) na Proposta →
+            </button>
+          ` : ''}
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'yield') {
+    return {
+      kicker: 'TÓPICO 04 · RETORNO, CUSTO DE OPORTUNIDADE & BANCO CENTRAL',
+      badge: `${macro?.source === 'bcb_sgs_live' ? '✓ BCB SGS ao vivo' : 'Macro BCB'} · CDI líq. ${rental.cdiLiquidoAa.toFixed(1).replace('.', ',')}%`,
+      titleHtml: 'Yield &amp; <span class="accent-word">Comprar vs Alugar</span>',
+      subtitleHtml: `Aluguel est. ${formatBRL(rental.alugMes)}/mês → Líq. PF ${formatBRL(rental.alugLiquido)}/mês (após vacância, adm e IR).`,
+      bodyHtml: `
+        <div style="display:flex;gap:18px;align-items:baseline;flex-wrap:wrap;">
+          <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:15px;font-weight:500;color:var(--muted-fg);">líq. all-in</span></div>
+          <span style="font-size:14px;color:var(--muted-fg);">Yield bruto ${rental.yieldBrutoAa}% a.a. · Break-even ${rental.breakEvenYears} anos</span>
+        </div>
+        ${macro ? `
+          <div class="macro-strip">
+            <div><span>Selic (BCB)</span><strong>${Number(macro.selicAa).toFixed(2).replace('.', ',')}%</strong></div>
+            <div><span>CDI líq.</span><strong>${Number(macro.cdiLiquidoAa).toFixed(2).replace('.', ',')}%</strong></div>
+            <div><span>IPCA 12m</span><strong>${Number(macro.ipca12m).toFixed(2).replace('.', ',')}%</strong></div>
+            <div><span>INCC 12m</span><strong>${Number(macro.incc12m).toFixed(2).replace('.', ',')}%</strong></div>
+          </div>
+        ` : ''}
+        ${renderBuyVsRentChart(rental)}
+      `,
+    };
+  }
+
+  if (storyId === 'reforma') {
+    return {
+      kicker: 'TÓPICO 03 · ARQUITETURA, OBRA & IA VISUAL',
+      badge: `${critMap.arq.score}/10`,
+      titleHtml: 'Reforma &amp; <span class="accent-word">All-In</span>',
+      subtitleHtml: escapeHtml(critMap.arq.detail),
+      bodyHtml: `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
+          <div class="topic-kpi">${formatBRL(reforma.reformaTotal)}</div>
+          <span class="pill-tag">All-In ${critMap.arq.metrics[0].value} · Margem ${critMap.arq.metrics[3].value}</span>
+        </div>
+        <div class="reforma-photo-bar">
+          <span><strong>IA Visual nas fotos:</strong> detecta luz natural, estado de acabamento e sugere itens de reforma.</span>
+          <label class="itbi-csv-upload-btn" style="padding:6px 12px;">
+            <input type="file" id="reforma-photo-input" accept="image/*" multiple hidden />
+            <span>+ Analisar fotos</span>
+          </label>
+        </div>
+        ${auditCues.length ? `
+          <div style="padding:10px 14px;border-radius:14px;background:rgba(248,245,236,0.85);border:1px solid rgba(59,141,66,0.22);font-size:12.5px;color:var(--muted-fg);">
+            <strong style="color:var(--primary-deep);">Auditoria Visual / Texto:</strong> ${escapeHtml(auditCues.slice(0, 4).join(' · '))}
+          </div>
+        ` : ''}
+        <div class="reforma-grid">
+          ${reforma.items.map((it) => `
+            <label class="reforma-item">
+              <input type="checkbox" data-reforma-id="${it.id}" ${it.active ? 'checked' : ''} />
+              <span style="font-weight:500;">${escapeHtml(it.label)}</span>
+              <span class="reforma-cost">${formatBRL(it.cost)}</span>
+            </label>
+          `).join('')}
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'localizacao') {
+    return {
+      kicker: 'TÓPICO 05 · MINI-MAPA 500M / 800M & RISCO NO LOTE',
+      badge: `Walk Score ${walkScore}/100 · ${critMap.geo.score}/10`,
+      titleHtml: 'Localização &amp; <span class="accent-word">Walk Score</span>',
+      subtitleHtml: escapeHtml(critMap.geo.detail),
+      bodyHtml: `
+        <div id="minimap-slot">
+          ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter)}
+        </div>
+        ${lotGeoRisk ? `
+          <div class="georisk-grid">
+            <div class="georisk-pill ${lotGeoRisk.noiseLevel === 'alto' ? 'is-warn' : lotGeoRisk.noiseLevel === 'baixo' ? 'is-ok' : ''}" title="${escapeHtml(lotGeoRisk.noiseDetail)}">
+              <span>Ruído viário (via arterial)</span>
+              <strong>${lotGeoRisk.noiseLevel === 'alto' ? 'Alto' : lotGeoRisk.noiseLevel === 'moderado' ? 'Moderado' : 'Baixo'}${lotGeoRisk.nearestArterialM ? ` · ~${lotGeoRisk.nearestArterialM}m` : ''}</strong>
+            </div>
+            <div class="georisk-pill ${lotGeoRisk.verticalizationRisk === 'alto' ? 'is-warn' : 'is-ok'}" title="${escapeHtml(lotGeoRisk.verticalizationDetail)}">
+              <span>Risco nova torre / vista</span>
+              <strong>${lotGeoRisk.verticalizationRisk === 'alto' ? 'Alto (Eixo ZEU)' : 'Controlado'}</strong>
+            </div>
+            <div class="georisk-pill ${lotGeoRisk.flightCorridor ? 'is-warn' : 'is-ok'}" title="${escapeHtml(lotGeoRisk.flightCorridor || 'Fora dos cones principais de aproximação')}">
+              <span>Rota aérea</span>
+              <strong>${lotGeoRisk.flightCorridor ? 'Atenção (cone aéreo)' : 'Livre'}</strong>
+            </div>
+            <div class="georisk-pill ${lotGeoRisk.microFloodRisk === 'atencao' ? 'is-warn' : 'is-ok'}">
+              <span>Micro-drenagem</span>
+              <strong>${lotGeoRisk.microFloodRisk === 'atencao' ? 'Atenção hídrica' : 'Regular'}</strong>
+            </div>
+          </div>
+        ` : ''}
+        <div class="poi-list">
+          ${(p.qa?.osmPois || []).slice(0, 6).map((poi) => `
+            <div class="poi-row">
+              <strong>${escapeHtml(poi.name)}</strong>
+              <span class="mono" style="font-size:12px;color:var(--muted-fg);">${poi.distM}m · ${poi.walkMin} min a pé</span>
+            </div>
+          `).join('')}
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'condominio') {
+    return {
+      kicker: 'TÓPICO 06 · CUSTOS FIXOS MENSAIS',
+      badge: `${critMap.cnd.score}/10`,
+      titleHtml: 'Condomínio &amp; <span class="accent-word">IPTU</span>',
+      subtitleHtml: escapeHtml(critMap.cnd.detail),
+      bodyHtml: `
+        <div class="topic-kpi">${formatBRL(rental.custoFixoMes)}<span style="font-size:16px;color:var(--muted-fg);">/mês</span></div>
+        <div class="topic-metrics-grid">
+          ${critMap.cnd.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'liquidez') {
+    return {
+      kicker: 'TÓPICO 07 · VELOCIDADE DE SAÍDA & CENSO IBGE 2022',
+      badge: `${critMap.liq.score}/10`,
+      titleHtml: 'Liquidez &amp; <span class="accent-word">Revenda</span>',
+      subtitleHtml: escapeHtml(critMap.liq.detail),
+      bodyHtml: `
+        <div class="topic-kpi">${scores.liquidezVelocidade}</div>
+        <div class="topic-metrics-grid">
+          ${critMap.liq.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+        ${ibge ? `
+          <div class="ibge-box">
+            <div class="ibge-head">
+              <span>Censo IBGE 2022 · ${escapeHtml(p.bairro)}</span>
+              <span class="pill-tag" style="padding:3px 9px;font-size:11px;">${escapeHtml(nb.demandLabel || 'Residencial')}</span>
+            </div>
+            <div class="ibge-metrics">
+              <div class="topic-metric-pill"><span>Renda domiciliar</span><strong>${formatBRL(ibge.rendaDomiciliarMedia)}/mês</strong></div>
+              <div class="topic-metric-pill"><span>Densidade urbana</span><strong>${Number(ibge.densidadeHabKm2).toLocaleString('pt-BR')} hab/km²</strong></div>
+              <div class="topic-metric-pill"><span>Domicílios 1 pessoa</span><strong>${ibge.domicilios1pPct}%</strong></div>
+              <div class="topic-metric-pill"><span>Crescimento 10a</span><strong class="text-primary">+${ibge.crescimentoPop10aPct}%</strong></div>
+            </div>
+          </div>
+        ` : ''}
+      `,
+    };
+  }
+
+  if (storyId === 'shortstay') {
+    return {
+      kicker: `TÓPICO 09 · AIRBNB / TEMPORADA · ${(shortStay.demandLabel || 'SAZONALIDADE').toUpperCase()}`,
+      badge: `${critMap.abnb.score}/10`,
+      titleHtml: 'Potencial <span class="accent-word">Short-Stay</span>',
+      subtitleHtml: escapeHtml(critMap.abnb.detail),
+      bodyHtml: `
+        ${(p.qa?.docAudits || []).some((d) => d.shortStayBlocked) ? `
+          <div class="confidence-boost-bar" style="background:rgba(253,229,225,0.85);border-color:rgba(201,59,43,0.28);color:var(--danger);padding:10px 14px;font-size:12.5px;">
+            <strong>⚠ Atenção (Ata/Convenção):</strong> documento auditado indica proibição de Airbnb / curta temporada neste condomínio.
+          </div>
+        ` : ''}
+        <div class="topic-kpi text-primary">${formatBRL(shortStay.liquidoMes)}<span style="font-size:15px;color:var(--muted-fg);">/mês líq.</span></div>
+        <div class="topic-metrics-grid">
+          ${critMap.abnb.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+        ${Array.isArray(shortStay.seasonality12m) && shortStay.seasonality12m.length === 12 ? `
+          <div class="season-box">
+            <div class="season-head">
+              <span>Sazonalidade 12 meses (ocupação %)</span>
+              <span style="color:var(--primary-deep);">Pico: ${escapeHtml(shortStay.peakLabel)}</span>
+            </div>
+            <div class="season-bars" style="height:72px;">
+              ${shortStay.seasonality12m.map((m) => `
+                <div class="season-col" title="${m.month}: ${m.occPct}% de ocupação estimada">
+                  <div class="season-bar ${m.occPct >= shortStay.peakOccPct - 4 ? 'is-peak' : ''}" style="height:${Math.max(20, Math.round((m.occPct / 95) * 100))}%;"></div>
+                  <span>${m.month}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `,
+    };
+  }
+
+  if (storyId === 'juridico') {
+    return {
+      kicker: 'TÓPICO 08 · DUE DILIGENCE & LEITOR DE PDF',
+      badge: `${critMap.jur.score}/10`,
+      titleHtml: 'Segurança <span class="accent-word">Jurídica</span>',
+      subtitleHtml: escapeHtml(critMap.jur.detail),
+      bodyHtml: `
+        <div class="topic-metrics-grid">
+          ${critMap.jur.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+        <div class="doc-audit-box">
+          <div class="doc-actions-row">
+            <label class="doc-upload-pill">
+              <input type="file" id="doc-pdf-input" accept=".pdf,.txt,.md" hidden />
+              <span>+ Auditar PDF (Matrícula · Ata · Memorial)</span>
+            </label>
+            ${(p.qa?.docAudits || []).length ? `<button type="button" class="text-link-btn" id="btn-clear-doc-audits">Limpar docs</button>` : ''}
+          </div>
+          <div class="doc-sample-row">
+            <span style="font-size:11.5px;color:var(--muted-fg);font-weight:600;">Testar exemplo:</span>
+            ${SAMPLE_DOCUMENTS.map((s) => `<button type="button" class="doc-sample-chip" data-sample-doc="${s.id}">${escapeHtml(s.label)}</button>`).join('')}
+          </div>
+          ${(p.qa?.docAudits || []).length ? `
+            <div class="doc-findings-list">
+              ${(p.qa.docAudits).flatMap((doc) =>
+                (doc.findings || []).slice(0, 6).map((f) => `
+                  <div class="signal-pill-card signal-${f.type}">
+                    <span class="signal-dot"></span>
+                    <div>
+                      <strong>${escapeHtml(f.tag)}</strong>
+                      <p>${escapeHtml(f.detail)}</p>
+                      ${f.excerpt ? `<div class="doc-excerpt">${escapeHtml(f.excerpt)}</div>` : ''}
+                    </div>
+                  </div>
+                `)
+              ).join('')}
+            </div>
+          ` : '<span style="font-size:12.5px;color:var(--muted-fg);">Detecta automaticamente penhora, alienação fiduciária, rateio extra, inadimplência alta, proibição de Airbnb e entrega no contrapiso.</span>'}
+        </div>
+      `,
+    };
+  }
+
+  if (storyId === 'negociacao') {
+    return {
+      kicker: 'TÓPICO 10 · RADAR DE PREÇO, RISCOS & MESA DE NEGOCIAÇÃO',
+      badge: `${critMap.neg.score}/10`,
+      titleHtml: 'Sinais &amp; <span class="accent-word">Negociação</span>',
+      subtitleHtml: escapeHtml(critMap.neg.detail),
+      bodyHtml: `
+        ${priceHistory ? `
+          <div class="price-history-banner">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="color:var(--primary-deep);">Radar de Preço (${priceHistory.count} ${priceHistory.count === 1 ? 'captura' : 'capturas'}${priceHistory.daysTracked > 0 ? ` · ${priceHistory.daysTracked}d` : ''})</strong>
+              ${priceHistory.priceDropPct < 0 ? `<span class="comp-status-pill">${priceHistory.priceDropPct}% desde 1ª captura</span>` : ''}
+            </div>
+            <span style="color:var(--muted-fg);">${escapeHtml(priceHistory.motivationSignal)}</span>
+          </div>
+        ` : ''}
+        <div class="signals-grid">
+          ${signals.map((s) => `
+            <div class="signal-pill-card signal-${s.type}">
+              <span class="signal-dot"></span>
+              <div><strong>${escapeHtml(s.tag)}</strong><p>${escapeHtml(s.detail)}</p></div>
+            </div>
+          `).join('')}
+        </div>
+        <button type="button" class="btn-pill btn-pill-primary" id="sheet-go-proposta">
+          Abrir simulador de proposta (${formatBRL(ev.negotiation.anchorOffer)}) &amp; WhatsApp →
+        </button>
+      `,
+    };
+  }
+
+  const heatmap = buildStreetHeatmap(ev.property, ev.neighborhood, state.itbiCsvRows);
+  return {
+    kicker: 'TÓPICO 11 · BASE REAL DE ESCRITURAS ITBI',
+    badge: `Mediana ${formatBRL(heatmap.medianItbiPm2)}/m² · Spread ${heatmap.avgSpreadPct}%`,
+    titleHtml: `Mapa de Calor <span class="accent-word">por Rua</span> · ${escapeHtml(p.bairro)}`,
+    subtitleHtml: 'Clique nos eixos de rua abaixo para comparar o valor real escriturado no cartório (ITBI) contra o pedido — ou importe um CSV oficial da Prefeitura.',
+    bodyHtml: `
+      <div id="heatmap-slot">
+        ${renderStreetHeatmapWidget(heatmap, state.selectedStreetIdx)}
+      </div>
+    `,
+  };
 }
 
 function renderTabProposta(ev) {
@@ -1992,13 +2374,43 @@ function bindDynamicTabEvents() {
   if (!ev) return;
 
   const goProposta = () => {
+    closeStorySheet();
     state.activeTab = 'proposta';
     syncResultTabs();
     renderResultBody();
   };
-  document.getElementById('hero-go-proposta')?.addEventListener('click', goProposta);
-  document.getElementById('card-go-proposta')?.addEventListener('click', goProposta);
-  document.getElementById('btn-hero-boost-paste')?.addEventListener('click', () => openPasteModal(true));
+  const heroGoBtn = document.getElementById('hero-go-proposta');
+  if (heroGoBtn) heroGoBtn.onclick = goProposta;
+  const cardGoBtn = document.getElementById('card-go-proposta');
+  if (cardGoBtn) cardGoBtn.onclick = (e) => { e.stopPropagation(); goProposta(); };
+  const sheetGoBtn = document.getElementById('sheet-go-proposta');
+  if (sheetGoBtn) sheetGoBtn.onclick = goProposta;
+  const boostPasteBtn = document.getElementById('btn-hero-boost-paste');
+  if (boostPasteBtn) boostPasteBtn.onclick = () => openPasteModal(true);
+
+  // iOS App Store "Hoje" Expandable Story Cards (click + keyboard Enter/Space)
+  document.querySelectorAll('[data-open-story]').forEach((card) => {
+    const storyId = card.getAttribute('data-open-story');
+    if (!storyId) return;
+    card.onclick = (e) => {
+      if (e.target.closest('button, a, input, label, select, textarea')) return;
+      openStorySheet(storyId);
+    };
+    card.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openStorySheet(storyId);
+      }
+    };
+  });
+
+  // Story Sheet prev/next chapter navigation
+  document.querySelectorAll('[data-sheet-nav]').forEach((btn) => {
+    btn.onclick = () => {
+      const targetId = btn.getAttribute('data-sheet-nav');
+      if (targetId) openStorySheet(targetId);
+    };
+  });
 
   // Buyer Pocket Thermometer inputs & 1-click preset / jump to Proposta
   const handlePocketChange = () => {
@@ -2008,21 +2420,30 @@ function bindDynamicTabEvents() {
     saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
     recomputeAndRenderResult();
   };
-  document.getElementById('pocket-renda')?.addEventListener('change', handlePocketChange);
-  document.getElementById('pocket-caixa')?.addEventListener('change', handlePocketChange);
-  document.getElementById('pocket-preset-btn')?.addEventListener('click', () => {
-    state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: 22000, caixaDisponivel: 260000 };
-    saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
-    recomputeAndRenderResult();
-    showToast('Simulação pessoal aplicada (R$ 22k/mês + R$ 260k caixa).');
-  });
-  document.getElementById('btn-apply-pocket-offer')?.addEventListener('click', () => {
-    state.offerDiscountPct = ev.affordability.sliderTargetDiscountPct;
-    state.activeTab = 'proposta';
-    syncResultTabs();
-    renderResultBody();
-    showToast(`Proposta ajustada para o seu teto pessoal (${formatBRL(ev.affordability.personalMaxPrice)}).`);
-  });
+  const pocketRenda = document.getElementById('pocket-renda');
+  if (pocketRenda) pocketRenda.onchange = handlePocketChange;
+  const pocketCaixa = document.getElementById('pocket-caixa');
+  if (pocketCaixa) pocketCaixa.onchange = handlePocketChange;
+  const pocketPreset = document.getElementById('pocket-preset-btn');
+  if (pocketPreset) {
+    pocketPreset.onclick = () => {
+      state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: 22000, caixaDisponivel: 260000 };
+      saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+      recomputeAndRenderResult();
+      showToast('Simulação pessoal aplicada (R$ 22k/mês + R$ 260k caixa).');
+    };
+  }
+  const applyPocketBtn = document.getElementById('btn-apply-pocket-offer');
+  if (applyPocketBtn) {
+    applyPocketBtn.onclick = () => {
+      closeStorySheet();
+      state.offerDiscountPct = ev.affordability.sliderTargetDiscountPct;
+      state.activeTab = 'proposta';
+      syncResultTabs();
+      renderResultBody();
+      showToast(`Proposta ajustada para o seu teto pessoal (${formatBRL(ev.affordability.personalMaxPrice)}).`);
+    };
+  }
 
   // Neighborhood Mini-Map interactive filters & pin hover/click HUD
   const bindMiniMapInside = () => {
