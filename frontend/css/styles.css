@@ -2795,14 +2795,14 @@ body, body.is-home {
   box-shadow: 0 2px 8px rgba(13, 13, 13, 0.04);
 }
 
-/* Home — 6 Mini Dot Mascots Crew above Title */
+/* Home — 6 Mini 3D Wobnimo Mascots Crew above Title */
 .home-dots-crew {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin-bottom: 20px;
-  padding: 6px 12px;
+  gap: 6px;
+  margin-bottom: 18px;
+  padding: 6px 14px;
   background: #ffffff;
   border: 1px solid var(--openai-border);
   border-radius: 999px;
@@ -2814,11 +2814,16 @@ body, body.is-home {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
-  cursor: default;
+  cursor: pointer;
+}
+
+wobnimo-mascot.wobnimo-dot-host {
+  display: block;
+  flex-shrink: 0;
 }
 
 .home-dot-chip:hover {
@@ -2959,13 +2964,15 @@ body, body.is-home {
 .council-dot-pill {
   appearance: none;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 16px;
+  justify-content: center;
+  gap: 5px;
+  padding: 10px 8px 11px;
+  border-radius: 18px;
   background: #f9f9fa;
   border: 1px solid var(--openai-border);
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
@@ -2987,13 +2994,13 @@ body, body.is-home {
 .council-dot-info {
   display: flex;
   flex-direction: column;
+  align-items: center;
   min-width: 0;
-  flex: 1;
 }
 
 .council-dot-info strong {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 700;
   color: #0d0d0d;
   line-height: 1.15;
 }
@@ -3002,8 +3009,6 @@ body, body.is-home {
   font-size: 11px;
   color: var(--muted-fg);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .council-dot-score {
@@ -3095,14 +3100,15 @@ body, body.is-home {
 }
 
 .agent-mascot-frame {
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   border: 1px solid rgba(13, 13, 13, 0.05);
+  overflow: hidden;
 }
 
 .agent-id-copy {
@@ -3261,14 +3267,15 @@ body, body.is-home {
 }
 
 .sheet-agent-mascot {
-  width: 64px;
-  height: 64px;
-  border-radius: 20px;
+  width: 96px;
+  height: 96px;
+  border-radius: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   border: 1px solid rgba(13, 13, 13, 0.06);
+  overflow: hidden;
 }
 
 .sheet-agent-meta {

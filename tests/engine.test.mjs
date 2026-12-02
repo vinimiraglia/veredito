@@ -346,6 +346,7 @@ test('IBGE 2022 micro-profile, 12m Short-Stay seasonality, Lot Geo-Risk, live ma
 });
 
 import { AGENT_ROSTER, evaluateAgentCouncil } from '../frontend/js/engine/agents.js';
+import { WOBNIMO_CAST, stanceToWobnimoState, renderDotMascot } from '../frontend/js/components/mascots.js';
 
 test('6-Specialist Dot Agent Council runs each agent knowledge base and synthesizes final consensus', () => {
   assert.equal(AGENT_ROSTER.length, 6);
@@ -358,7 +359,12 @@ test('6-Specialist Dot Agent Council runs each agent knowledge base and synthesi
     assert.ok(ag.knowledgeBase.sources.length >= 2);
     assert.ok(ag.opinion.length > 20);
     assert.ok(['aprova', 'negociar', 'alerta'].includes(ag.stance));
+    assert.ok(WOBNIMO_CAST[ag.mascotId]?.character);
+    assert.ok(renderDotMascot(ag.mascotId, { size: 64, stance: ag.stance }).includes('<svg'));
   }
+  assert.equal(stanceToWobnimoState('aprova'), 'celebrating');
+  assert.equal(stanceToWobnimoState('negociar'), 'thinking');
+  assert.equal(stanceToWobnimoState('alerta'), 'surprised');
 });
 
 

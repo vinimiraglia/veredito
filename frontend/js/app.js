@@ -315,6 +315,7 @@ function bindGlobalEvents() {
   homeInput?.addEventListener('input', () => {
     const val = homeInput.value.trim();
     if (clearUrlBtn) clearUrlBtn.hidden = !val;
+    setHomeMascotsState(val ? 'listening' : 'idle');
     const cepDigits = cleanCep(val);
     if (cepDigits) {
       const hit = resolveCepOffline(cepDigits);
@@ -335,13 +336,16 @@ function bindGlobalEvents() {
     }
     if (portalPill) portalPill.hidden = true;
     clearUrlBtn.hidden = true;
+    setHomeMascotsState('idle');
   });
 
   document.getElementById('home-url-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const raw = homeInput?.value.trim();
     if (!raw) return;
+    setHomeMascotsState('thinking');
     await analyzeIncomingUrl(raw);
+    setHomeMascotsState('idle');
   });
 
   document.getElementById('result-url-form')?.addEventListener('submit', async (e) => {
@@ -541,13 +545,19 @@ function switchView(view) {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
+function setHomeMascotsState(nextState) {
+  document.querySelectorAll('#home-dots-crew wobnimo-mascot').forEach((el) => {
+    el.setAttribute('state', nextState);
+  });
+}
+
 function renderHomeDotsCrew() {
   const crew = document.getElementById('home-dots-crew');
   if (!crew) return;
   crew.innerHTML = AGENT_ROSTER.map(
     (ag) => `
       <div class="home-dot-chip" title="${escapeHtml(ag.name)} · ${escapeHtml(ag.role)} — ${escapeHtml(ag.tagline)}">
-        ${renderDotMascot(ag.mascotId, { size: 36, stance: 'aprova' })}
+        ${renderDotMascot(ag.mascotId, { size: 54, wobnimoState: 'idle', interactive: true })}
         <span class="home-dot-tip"><strong>${escapeHtml(ag.name)}</strong> · ${escapeHtml(ag.shortRole)}</span>
       </div>
     `
@@ -1276,7 +1286,7 @@ function renderVerdictHeroCard(ev) {
       (ag) => `
         <button type="button" class="council-dot-pill" data-open-story="${ag.primaryStory}" title="Abrir análise de ${escapeHtml(ag.name)} (${escapeHtml(ag.role)})">
           <span class="council-dot-avatar">
-            ${renderDotMascot(ag.mascotId, { size: 36, stance: ag.stance })}
+            ${renderDotMascot(ag.mascotId, { size: 44, stance: ag.stance })}
           </span>
           <span class="council-dot-info">
             <strong>${escapeHtml(ag.name)}</strong>
@@ -1382,7 +1392,7 @@ function renderAnalysisTopicCards(ev) {
           <div class="agent-card-top">
             <div class="agent-card-identity">
               <div class="agent-mascot-frame" style="background:${ag.accentSoft};">
-                ${renderDotMascot(ag.mascotId, { size: 46, stance: ag.stance })}
+                ${renderDotMascot(ag.mascotId, { size: 72, stance: ag.stance })}
               </div>
               <div class="agent-id-copy">
                 <div class="agent-id-name-row">
@@ -1469,7 +1479,7 @@ function renderActiveStorySheet(ev, opts = {}) {
     <div class="openai-sheet-banner">
       <div class="sheet-agent-header">
         <div class="sheet-agent-mascot" style="background:${owner.accentSoft};">
-          ${renderDotMascot(owner.mascotId, { size: 54, stance: owner.stance })}
+          ${renderDotMascot(owner.mascotId, { size: 92, stance: owner.stance, interactive: true })}
         </div>
         <div class="sheet-agent-meta">
           <div class="sheet-agent-title-row">
