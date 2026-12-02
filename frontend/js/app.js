@@ -170,15 +170,10 @@ function init() {
   const breakdownEl = document.getElementById('home-market-breakdown');
   if (breakdownEl) breakdownEl.innerHTML = renderMarketBreakdownBar(REGIONAL_POLES);
 
-  const globeCanvas = document.getElementById('telemetry-globe');
-  if (globeCanvas) {
-    state.globe = new TelemetryGlobe(globeCanvas, REGIONAL_POLES, {
-      onHoverPole: handleGlobeHover,
-      onSelectPole: handleGlobeSelect,
-    });
-  }
+  document.body.classList.toggle('is-home', state.view === 'home');
 
   bindGlobalEvents();
+  renderFeaturedHomeCards();
   renderCatalogFilters();
   renderCatalogGrid();
   renderHistoryStrip();
@@ -276,8 +271,12 @@ function bindGlobalEvents() {
       if (!nextGoal) return;
       state.goal = nextGoal;
       syncGoalButtons();
-      if (state.view === 'home') renderCatalogGrid();
-      else if (state.currentProperty) recomputeAndRenderResult();
+      if (state.view === 'home') {
+        renderFeaturedHomeCards();
+        renderCatalogGrid();
+      } else if (state.currentProperty) {
+        recomputeAndRenderResult();
+      }
     });
   });
 
@@ -308,8 +307,10 @@ function bindGlobalEvents() {
 
   const homeInput = document.getElementById('home-url-input');
   const portalPill = document.getElementById('portal-detect-pill');
+  const clearUrlBtn = document.getElementById('home-clear-url');
   homeInput?.addEventListener('input', () => {
     const val = homeInput.value.trim();
+    if (clearUrlBtn) clearUrlBtn.hidden = !val;
     const cepDigits = cleanCep(val);
     if (cepDigits) {
       const hit = resolveCepOffline(cepDigits);
@@ -321,6 +322,15 @@ function bindGlobalEvents() {
     } else {
       portalPill.hidden = true;
     }
+  });
+
+  clearUrlBtn?.addEventListener('click', () => {
+    if (homeInput) {
+      homeInput.value = '';
+      homeInput.focus();
+    }
+    if (portalPill) portalPill.hidden = true;
+    clearUrlBtn.hidden = true;
   });
 
   document.getElementById('home-url-form')?.addEventListener('submit', async (e) => {
@@ -506,6 +516,7 @@ function syncResultTabs() {
 
 function switchView(view) {
   state.view = view;
+  document.body.classList.toggle('is-home', view === 'home');
   document.getElementById('view-home').hidden = view !== 'home';
   document.getElementById('view-result').hidden = view !== 'result';
   const hdrBtn = document.getElementById('header-search-trigger');
@@ -517,13 +528,68 @@ function switchView(view) {
   syncHeaderTheme();
   if (view === 'home') {
     closeStorySheet();
+    renderFeaturedHomeCards();
     setTimeout(() => {
-      state.globe?.resize();
       document.getElementById('home-url-input')?.focus();
     }, 60);
     renderHistoryStrip();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderFeaturedHomeCards() {
+  const grid = document.getElementById('home-featured-grid');
+  if (!grid) return;
+
+  // 3 diverse highlight properties: Vila Mariana (opportunity), Pinheiros (negotiate), Batel Curitiba (studio / em obras)
+  const featuredIndices = [3, 0, 2];
+  const featuredList = featuredIndices
+    .map((idx) => CATALOG_PROPERTIES[idx])
+    .filter(Boolean);
+
+  grid.innerHTML = featuredList
+    .map((prop, i) => {
+      const ev = evaluateProperty(prop, { goal: state.goal });
+      const chipCls =
+        ev.verdict.tier === 'priority'
+          ? 'pill-tag-green'
+          : ev.verdict.tier === 'negotiate'
+          ? 'pill-tag-warn'
+          : 'pill-tag-red';
+      const source = prop.qa?.source || prop.const || 'Anúncio';
+      const vagasTxt = prop.vagas === 0 ? 'Sem vaga' : `${prop.vagas} vaga${prop.vagas === 1 ? '' : 's'}`;
+      const shortTitle = `${prop.bairro} · ${prop.pad.split('·').pop()?.trim() || prop.nome}`;
+
+      return `
+        <button type="button" class="featured-prop-card" data-featured-idx="${i}">
+          <div class="featured-prop-top">
+            <span class="featured-prop-source">${escapeHtml(source)} · ${escapeHtml(prop.cidade)}</span>
+            <span class="${chipCls}">${escapeHtml(ev.verdict.short)}</span>
+          </div>
+
+          <div class="featured-prop-body">
+            <h3 class="featured-prop-title">${escapeHtml(shortTitle)}</h3>
+            <p class="featured-prop-specs">${prop.m2Min}m² · ${vagasTxt} · ${escapeHtml(prop.ent)}</p>
+          </div>
+
+          <div class="featured-prop-foot">
+            <div class="featured-prop-price">
+              <strong>${formatBRL(prop.preco)}</strong>
+              <span>${formatBRL(prop.pm2)}/m²</span>
+            </div>
+            <span class="featured-prop-cta">Analisar ›</span>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-featured-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prop = featuredList[Number(btn.getAttribute('data-featured-idx'))];
+      if (prop) openProperty(prop);
+    });
+  });
 }
 
 function handleGlobeHover(info) {

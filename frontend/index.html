@@ -10,8 +10,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
-<body>
-  <!-- AMBIENT LUMINOUS BACKDROP (NO BLACK — SOFT CREAM + BOTANICAL SAGE + SKY MIST) -->
+<body class="is-home">
+  <!-- AMBIENT LUMINOUS BACKDROP (HIDDEN ON HOME FOR ZERO-DISTRACTION GOOGLE CANVAS) -->
   <div class="ambient-bg" aria-hidden="true">
     <div class="ambient-orb orb-sage"></div>
     <div class="ambient-orb orb-sky"></div>
@@ -40,81 +40,67 @@
     </div>
   </header>
 
-  <!-- HOME VIEW — FOCUSED SINGLE-SCREEN URL SEARCH (ZERO CLUTTER) -->
-  <main id="view-home" class="magie-home">
-    <div class="hero-stage-wrap hero-stage-focused">
-      <div class="hero-sticky-map">
-        <canvas id="telemetry-globe" aria-label="Mapa de fundo dos polos brasileiros"></canvas>
-        <div class="hero-map-vignette hero-map-vignette-soft" aria-hidden="true"></div>
-        <div class="globe-tooltip" id="globe-tooltip" hidden></div>
+  <!-- HOME VIEW — CALM GOOGLE-STYLE SEARCH + 3 FEATURED PROPERTIES (ZERO BACKGROUND ANIMATION) -->
+  <main id="view-home" class="home-google-shell">
+    <section class="home-google-center" aria-label="Analisar anúncio de imóvel">
+      <div class="home-google-brand">
+        <h1 class="home-google-title">
+          Veredito<span class="home-title-dot" aria-hidden="true">.</span>
+        </h1>
+        <p class="home-google-subtitle">
+          Cole o link do imóvel e descubra se vale a pena comprar.
+        </p>
       </div>
 
-      <section class="hero-overlay hero-overlay-centered">
-        <div class="hero-top">
-          <div class="hero-status-pill glass-pill">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span>144 bairros auditados · FipeZAP + ITBI</span>
-          </div>
-
-          <h1 class="display-h1">
-            Vale a pena <span class="accent-word">comprar</span><br />este imóvel?
-          </h1>
-
-          <p class="hero-lead">
-            Cole o link do anúncio para ver o veredito, o preço justo, o caixa necessário hoje e quanto negociar.
-          </p>
-
-          <!-- PROMINENT FROSTED GLASS URL SEARCH BAR -->
-          <form class="url-bar-form" id="home-url-form" autocomplete="off">
-            <div class="url-bar glass-surface" id="home-url-bar">
-              <span class="url-bar-icon" aria-hidden="true">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-                </svg>
-              </span>
-              <input
-                type="text"
-                id="home-url-input"
-                class="url-input"
-                placeholder="Cole a URL do anúncio (QuintoAndar, ZAP, VivaReal, OLX, Loft, Imovelweb) ou CEP..."
-                aria-label="URL do anúncio do imóvel"
-                autofocus
-                required
-              />
-              <span class="portal-tag" id="portal-detect-pill" hidden></span>
-              <kbd class="kbd-chip input-kbd">/</kbd>
-              <button type="submit" class="btn-pill btn-pill-primary" id="home-analyze-btn">
-                <span class="btn-label">Avaliar →</span>
-              </button>
-            </div>
-
-            <div class="quick-links-row">
-              <button type="button" class="quick-chip quick-chip-accent glass-pill" id="home-open-paste-btn">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
-                <span>Colar texto (Ctrl+A) ou fotos</span>
-              </button>
-              <span class="quick-label">ou testar:</span>
-              <button type="button" class="quick-chip glass-pill" data-sample-idx="0">Pinheiros · R$ 1,18M</button>
-              <button type="button" class="quick-chip glass-pill" data-sample-idx="1">Santo André · R$ 675k</button>
-              <button type="button" class="quick-chip glass-pill" data-sample-idx="2">Curitiba · R$ 445k</button>
-            </div>
-          </form>
-
-          <p class="supported-portals-note">
-            Compatível com QuintoAndar · ZAP · VivaReal · OLX · Loft · Imovelweb · imobiliárias · busca por CEP
-          </p>
-
-          <!-- Discreet recent history strip (shown only after user evaluates at least 1 listing) -->
-          <div class="home-recent-inline" id="home-history-wrap" hidden>
-            <div class="home-recent-head">
-              <span class="quick-label">Avaliações recentes:</span>
-              <button type="button" class="text-link-btn" id="clear-history-btn" style="font-size:12px;">Limpar</button>
-            </div>
-            <div class="history-list home-recent-list" id="home-history-list"></div>
-          </div>
+      <form class="google-search-form" id="home-url-form" autocomplete="off">
+        <div class="google-search-bar" id="home-url-bar">
+          <span class="google-search-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/>
+              <path d="m21 21-4.3-4.3"/>
+            </svg>
+          </span>
+          <input
+            type="text"
+            id="home-url-input"
+            class="google-search-input"
+            placeholder="Cole a URL do anúncio (QuintoAndar, ZAP, VivaReal, OLX, Loft) ou CEP..."
+            aria-label="URL do anúncio do imóvel ou CEP"
+            autofocus
+            required
+          />
+          <span class="portal-tag" id="portal-detect-pill" hidden></span>
+          <button type="button" class="google-clear-btn" id="home-clear-url" aria-label="Limpar busca" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
         </div>
-      </section>
+
+        <div class="google-search-actions">
+          <button type="submit" class="btn-pill btn-pill-primary google-btn-primary" id="home-analyze-btn">
+            <span class="btn-label">Analisar imóvel</span>
+          </button>
+          <button type="button" class="btn-pill google-btn-secondary" id="home-open-paste-btn">
+            <span>Colar texto ou fotos</span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- 3 FEATURED PROPERTIES TO ANALYZE -->
+    <section class="home-featured-section" aria-label="Imóveis em destaque para analisar">
+      <div class="home-featured-head">
+        <h2>Imóveis em destaque para analisar</h2>
+      </div>
+      <div class="home-featured-grid" id="home-featured-grid"></div>
+    </section>
+
+    <!-- Discreet recent history strip (shown only after user evaluates at least 1 listing) -->
+    <div class="home-recent-inline" id="home-history-wrap" hidden>
+      <div class="home-recent-head">
+        <span class="quick-label">Avaliações recentes</span>
+        <button type="button" class="text-link-btn" id="clear-history-btn" style="font-size:12px;">Limpar</button>
+      </div>
+      <div class="history-list home-recent-list" id="home-history-list"></div>
     </div>
   </main>
 
