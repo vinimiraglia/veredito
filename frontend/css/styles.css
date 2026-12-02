@@ -2468,6 +2468,13 @@ body.is-home {
 body.is-home .ambient-bg {
   display: none;
 }
+body.is-home .brand-btn,
+body.is-home .header-right {
+  display: none;
+}
+body.is-home .magie-header-inner {
+  justify-content: flex-end;
+}
 
 .home-google-shell {
   min-height: 100svh;

@@ -29,7 +29,6 @@ import {
 import { parseListingText } from './engine/textExtractor.js';
 import { auditDocumentText, SAMPLE_DOCUMENTS } from './engine/docAudit.js';
 import { buildStreetHeatmap, parseItbiCsvText } from './engine/itbiRegistry.js';
-import { TelemetryGlobe } from './components/globe.js';
 import {
   renderFairPriceGauge,
   renderCashBreakdownBar,
@@ -133,6 +132,7 @@ function recordLocalPriceSnapshot(prop) {
 }
 
 async function syncLiveMacro() {
+  if (!/^https?:$/.test(window.location.protocol)) return;
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 4500);
@@ -226,6 +226,7 @@ function updateSpotlight(pole) {
 }
 
 async function syncBackendHistory() {
+  if (!/^https?:$/.test(window.location.protocol)) return;
   try {
     const resp = await fetch('/api/history?limit=12');
     if (!resp.ok) return;
@@ -556,6 +557,12 @@ function renderFeaturedHomeCards() {
           : ev.verdict.tier === 'negotiate'
           ? 'pill-tag-warn'
           : 'pill-tag-red';
+      const chipLabel =
+        ev.verdict.tier === 'priority'
+          ? 'Oportunidade'
+          : ev.verdict.tier === 'negotiate'
+          ? 'Negociar'
+          : 'Atenção';
       const source = prop.qa?.source || prop.const || 'Anúncio';
       const vagasTxt = prop.vagas === 0 ? 'Sem vaga' : `${prop.vagas} vaga${prop.vagas === 1 ? '' : 's'}`;
       const shortTitle = `${prop.bairro} · ${prop.pad.split('·').pop()?.trim() || prop.nome}`;
@@ -564,7 +571,7 @@ function renderFeaturedHomeCards() {
         <button type="button" class="featured-prop-card" data-featured-idx="${i}">
           <div class="featured-prop-top">
             <span class="featured-prop-source">${escapeHtml(source)} · ${escapeHtml(prop.cidade)}</span>
-            <span class="${chipCls}">${escapeHtml(ev.verdict.short)}</span>
+            <span class="${chipCls}" style="white-space:nowrap;flex-shrink:0;">${chipLabel}</span>
           </div>
 
           <div class="featured-prop-body">
