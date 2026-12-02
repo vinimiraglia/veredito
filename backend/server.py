@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -22,7 +22,9 @@ from .benchmarks import (
     resolve_cep_offline,
 )
 from .db import VereditoDB
+from .doc_audit import audit_document_async, audit_photos_async, extract_text_from_pdf_bytes
 from .extractor import analyze_url_live, clean_url, parse_pasted_listing_text
+from .itbi_registry import get_itbi_street_heatmap, import_itbi_csv_bytes
 from .osm import fetch_osm_pois
 from .share_og import render_og_svg_card, summarize_shared_property
 
@@ -219,6 +221,58 @@ async def get_itbi_status() -> dict[str, Any]:
         "coverage": len(REGIONAL_POLES),
         "granularCoverage": len(GRANULAR_NEIGHBORHOODS),
     }
+
+
+@app.get("/api/itbi/heatmap")
+async def get_itbi_heatmap(slug: str = Query(default="sao-paulo-sp")) -> dict[str, Any]:
+    data = get_itbi_street_heatmap(slug, db_path=db.db_path)
+    return {"ok": True, **data}
+
+
+@app.post("/api/itbi/import-csv")
+async def import_itbi_csv(file: UploadFile = File(...), defaultCity: str = Form(default="São Paulo")) -> dict[str, Any]:
+    raw = await file.read()
+    if len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Arquivo CSV excede o limite de 15 MB.")
+    res = import_itbi_csv_bytes(raw, db_path=db.db_path, default_city=defaultCity)
+    if not res.get("ok"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Falha ao importar CSV ITBI."))
+    return res
+
+
+class AuditDocumentTextRequest(BaseModel):
+    text: str = Field(..., min_length=12)
+    docType: str = Field(default="auto")
+    filename: str = Field(default="texto-colado.txt")
+
+
+class AuditPhotosRequest(BaseModel):
+    photos: list[dict[str, Any]] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/audit-document")
+async def audit_document_file(file: UploadFile = File(...), docType: str = Form(default="auto")) -> dict[str, Any]:
+    raw = await file.read()
+    if len(raw) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF excede o limite de 12 MB.")
+    text = extract_text_from_pdf_bytes(raw)
+    if len(text.strip()) < 10:
+        raise HTTPException(status_code=400, detail="Não foi possível extrair texto deste arquivo (PDF digitalizado sem OCR). Cole o trecho relevante no campo de texto.")
+    audit = await audit_document_async(text, doc_type=docType, filename=file.filename or "documento.pdf")
+    return {"ok": True, "audit": audit}
+
+
+@app.post("/api/audit-document-text")
+async def audit_document_from_text(req: AuditDocumentTextRequest) -> dict[str, Any]:
+    audit = await audit_document_async(req.text, doc_type=req.docType, filename=req.filename)
+    return {"ok": True, "audit": audit}
+
+
+@app.post("/api/audit-photos")
+async def audit_photos(req: AuditPhotosRequest) -> dict[str, Any]:
+    audit = await audit_photos_async(req.photos, tags=req.tags)
+    return {"ok": True, "visualAudit": audit}
 
 
 @app.get("/api/insights-data")

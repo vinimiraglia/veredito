@@ -500,12 +500,17 @@ export function evaluateProperty(rawProp, options = {}) {
     clamp((b.score / 10) * 0.58 + (b.seg / 10) * 0.22 + (walkScore / 10) * 0.20 - (b.flood ? 0.7 : 0), 5.0, 9.7).toFixed(1)
   );
 
-  // 4. Segurança Jurídica (jurScore)
+  // 4. Segurança Jurídica (jurScore) — incorpora auditorias de PDF (Matrícula / Atas / Memorial)
+  const docAudits = Array.isArray(prop.qa?.docAudits) ? prop.qa.docAudits : [];
+  const docRiskDelta = docAudits.reduce((s, d) => s + (Number(d.riskScoreDelta) || 0), 0);
+  const docExtraCost = docAudits.reduce((s, d) => s + (Number(d.extraCostEstimate) || 0), 0);
+  const shortStayBlocked = docAudits.some((d) => d.shortStayBlocked);
+
   const constNorm = normalizeText(prop.const || '');
   const construtoraReconhecida = KNOWN_BUILDERS.some((k) => constNorm.includes(normalizeText(k)));
   const estAdjJur = prop.est === 'pronto' ? 0.6 : prop.est === 'em_obras' ? 0.1 : -0.3;
   const jurScore = Number(
-    clamp((construtoraReconhecida ? 8.8 : 7.6) + estAdjJur - (b.flood ? 0.5 : 0), 5.5, 9.6).toFixed(1)
+    clamp((construtoraReconhecida ? 8.8 : 7.6) + estAdjJur - (b.flood ? 0.5 : 0) + docRiskDelta, 3.5, 9.6).toFixed(1)
   );
 
   // 5. Condomínio & IPTU (cndScore)
@@ -529,16 +534,15 @@ export function evaluateProperty(rawProp, options = {}) {
   );
   const liquidezVelocidade = liqScore >= 8.4 ? 'Alta (45–65d)' : liqScore >= 7.2 ? 'Boa (70–100d)' : 'Moderada (100d+)';
 
-  // 7. Potencial Short-Stay (abnbScore)
-  const abnbScore = Number(
-    clamp(
-      (area <= 65 ? 7.6 : 5.8) +
-      (shortStay.central ? 1.1 : -0.4) +
-      (shortStay.vsLongPct > 15 ? 0.8 : -0.4),
-      4.5,
-      9.5
-    ).toFixed(1)
+  // 7. Potencial Short-Stay (abnbScore) — penaliza se ata/convenção proibir Airbnb
+  const rawAbnbScore = clamp(
+    (area <= 65 ? 7.6 : 5.8) +
+    (shortStay.central ? 1.1 : -0.4) +
+    (shortStay.vsLongPct > 15 ? 0.8 : -0.4),
+    4.5,
+    9.5
   );
+  const abnbScore = Number((shortStayBlocked ? Math.min(rawAbnbScore, 4.0) : rawAbnbScore).toFixed(1));
 
   // 8. Poder de Negociação (negScore)
   const negScore = Number(clamp(7.3 + negotiation.openDisc * 14, 6.0, 9.6).toFixed(1));
@@ -668,7 +672,14 @@ export function evaluateProperty(rawProp, options = {}) {
       detail: 'Retorno líquido all-in acima da média histórica residencial de capitais.',
     });
   }
-  const cappedSignals = signals.slice(0, 8);
+  const docAlertSignals = docAudits.flatMap((d) =>
+    (d.findings || []).filter((f) => f.type === 'red' || f.type === 'warn').map((f) => ({
+      type: f.type,
+      tag: `[PDF] ${f.tag}`,
+      detail: f.detail,
+    }))
+  );
+  const cappedSignals = [...docAlertSignals, ...signals].slice(0, 8);
 
   const criteria = [
     {
@@ -1058,12 +1069,18 @@ export function buildWhatsappMessage(evaluation, offerPrice, discPct) {
     ? `o pedido (${formatBRL(p.pm2)}/m²) está ${v.diffFairPct}% acima do valor justo hedônico da micro-região (${formatBRL(v.midPm2)}/m²) e da referência de escritura ITBI (${formatBRL(p.itbi)}/m²)`
     : `a referência de escritura ITBI na micro-região opera perto de ${formatBRL(p.itbi)}/m²`;
 
+  const docAudits = Array.isArray(p.qa?.docAudits) ? p.qa.docAudits : [];
+  const docExtraCost = docAudits.reduce((s, d) => s + (Number(d.extraCostEstimate) || 0), 0);
+  const extraCostLine = docExtraCost > 0
+    ? ` (além de ${formatBRL(docExtraCost)} em rateios/chamadas extras identificados na ata condominial)`
+    : '';
+
   return [
     `Olá! Analisei o imóvel ${p.nome} (${p.bairro}) e tenho interesse real em avançar com proposta formal.`,
     '',
     `Para fechar com segurança financeira, consigo ofertar ${formatBRL(offerPrice)} (${discPct >= 0 ? `-${discPct.toFixed(1)}%` : `+${Math.abs(discPct).toFixed(1)}%`} sobre o pedido), considerando 3 pontos objetivos:`,
-    `1. Precificação: ${deltaText}.`,
-    `2. Caixa imediato pós-compra: além da entrada, precisarei desembolsar ${formatBRL(c.cartorioTotal)} de ITBI/escritura e cerca de ${formatBRL(r.reformaTotal)} de adequações iniciais.`,
+    `1. Precificação & Escrituras ITBI: ${deltaText}.`,
+    `2. Caixa imediato pós-compra: além da entrada, precisarei desembolsar ${formatBRL(c.cartorioTotal)} de ITBI/escritura e cerca de ${formatBRL(r.reformaTotal)} de adequações iniciais${extraCostLine}.`,
     `3. Alternativas no raio: ${compRangeTxt}.`,
     '',
     `Tenho disponibilidade para formalizar a proposta e agendar a conferência de matrícula assim que o proprietário sinalizar abertura nesse patamar. Faz sentido levar essa condição?`,
@@ -1125,6 +1142,18 @@ export function buildVisitChecklist(evaluation) {
   const p = evaluation.property;
   const b = evaluation.neighborhood;
   const items = [];
+
+  const docAudits = Array.isArray(p.qa?.docAudits) ? p.qa.docAudits : [];
+  docAudits.forEach((doc, dIdx) => {
+    (doc.findings || []).filter((f) => f.type === 'red' || f.type === 'warn').slice(0, 3).forEach((f, fIdx) => {
+      items.push({
+        id: `doc_${dIdx}_${fIdx}`,
+        cat: `Auditoria PDF · ${doc.docLabel}`,
+        label: `${f.tag}: ${f.detail}`,
+        priority: 'high',
+      });
+    });
+  });
 
   if (p.qa?.hasGas === false) {
     items.push({

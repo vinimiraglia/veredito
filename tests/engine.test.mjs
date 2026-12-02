@@ -209,3 +209,56 @@ test('Buyer Affordability Thermometer computes income %, cash surplus/deficit, a
   assert.ok(sim.affordabilityAtOffer.comprometimentoMes < tight.comprometimentoMes);
   assert.ok(sim.whatsappText.includes('comparáveis na micro-região'));
 });
+
+import { auditDocumentText, SAMPLE_DOCUMENTS } from '../frontend/js/engine/docAudit.js';
+import { buildStreetHeatmap, parseItbiCsvText } from '../frontend/js/engine/itbiRegistry.js';
+
+test('PDF due-diligence auditor detects rateio extra, Airbnb ban, penhora, and contrapiso and impacts scores', () => {
+  const ataSample = SAMPLE_DOCUMENTS.find((d) => d.id === 'ata_rateio_airbnb');
+  const ataAudit = auditDocumentText(ataSample.text, ataSample.docType, 'ata.pdf');
+  assert.equal(ataAudit.docType, 'ata_condominio');
+  assert.equal(ataAudit.shortStayBlocked, true);
+  assert.equal(ataAudit.extraCostEstimate, 7800); // 650 * 12
+  assert.ok(ataAudit.riskScoreDelta < -1.5);
+  assert.ok(ataAudit.findings.some((f) => f.type === 'red' && f.tag.includes('Rateio extra')));
+
+  const matSample = SAMPLE_DOCUMENTS.find((d) => d.id === 'matricula_penhora');
+  const matAudit = auditDocumentText(matSample.text, matSample.docType, 'matricula.pdf');
+  assert.ok(matAudit.findings.some((f) => f.type === 'red' && f.tag.includes('Penhora')));
+
+  const memSample = SAMPLE_DOCUMENTS.find((d) => d.id === 'memorial_contrapiso');
+  const memAudit = auditDocumentText(memSample.text, memSample.docType, 'memorial.pdf');
+  assert.ok(memAudit.suggestedReformaItems.includes('piso'));
+  assert.equal(memAudit.hasGasOverride, false);
+
+  // Score impact when attached to property
+  const baseEv = evaluateProperty(CATALOG_PROPERTIES[0], { goal: 'investimento' });
+  const propWithAta = structuredClone(CATALOG_PROPERTIES[0]);
+  propWithAta.qa.docAudits = [ataAudit];
+  const auditedEv = evaluateProperty(propWithAta, { goal: 'investimento' });
+  assert.ok(auditedEv.scores.jurScore < baseEv.scores.jurScore);
+  assert.ok(auditedEv.scores.abnbScore <= 4.0);
+  assert.ok(auditedEv.signals.some((s) => s.tag.startsWith('[PDF]')));
+  assert.ok(buildVisitChecklist(auditedEv).some((c) => c.cat.includes('Auditoria PDF')));
+  assert.ok(simulateNegotiationOffer(auditedEv, 10).whatsappText.includes('rateios'));
+});
+
+test('ITBI Prefeitura CSV parser and Street-Level Heatmap compute real deed medians', () => {
+  const spCsv = [
+    'Nome do Logradouro;Bairro;Valor de Transação (declarado pelo contribuinte);Área Construída (m2);Data de Transação',
+    'Rua Mourato Coelho;Pinheiros;910.000,00;62,0;15/09/2026',
+    'Rua Mourato Coelho;Pinheiros;980.000,00;66,0;22/09/2026',
+    'Rua Artur de Azevedo;Pinheiros;1.050.000,00;72,0;03/10/2026',
+  ].join('\n');
+
+  const parsed = parseItbiCsvText(spCsv, 'pinheiros-sp');
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.transactions.length, 3);
+  assert.equal(parsed.transactions[0].slug, 'pinheiros-sp');
+
+  const hm = buildStreetHeatmap(CATALOG_PROPERTIES[0], null, parsed.transactions);
+  assert.equal(hm.csvImportedCount, 3);
+  assert.ok(hm.streets.length >= 4);
+  assert.equal(hm.streets[0].source, 'CSV Prefeitura');
+  assert.ok(hm.medianItbiPm2 > 10000);
+});

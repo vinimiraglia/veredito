@@ -212,3 +212,58 @@ def test_analyze_text_cep_neighborhoods_and_whatsapp_og(tmp_path):
     assert "image/svg+xml" in svg_res.headers["content-type"]
     assert "<svg" in svg_res.text
     assert "Veredito" in svg_res.text
+
+
+def test_pdf_photo_auditor_and_itbi_csv_heatmap(tmp_path):
+    server.db = VereditoDB(tmp_path / "v3_test.db")
+    client = TestClient(server.app)
+
+    # 1. Audit Ata de Condomínio text
+    doc_res = client.post(
+        "/api/audit-document-text",
+        json={
+            "text": "ATA ASSEMBLEIA: Aprovado rateio extra de R$ 500 em 10 parcelas para reforma de fachada. Inadimplência de 14%. Fica proibido Airbnb e curta temporada.",
+            "docType": "auto",
+            "filename": "ata_2026.pdf",
+        },
+    )
+    assert doc_res.status_code == 200
+    audit = doc_res.json()["audit"]
+    assert audit["docType"] == "ata_condominio"
+    assert audit["extraCostEstimate"] == 5000
+    assert audit["shortStayBlocked"] is True
+    assert any(f["type"] == "red" for f in audit["findings"])
+
+    # 2. Audit photos (local optical fallback without API key)
+    ph_res = client.post(
+        "/api/audit-photos",
+        json={
+            "photos": [{"name": "sala.jpg", "avgLum": 92, "warmth": 26}],
+            "tags": ["sem_armarios"],
+        },
+    )
+    assert ph_res.status_code == 200
+    va = ph_res.json()["visualAudit"]
+    assert "marcenaria" in va["suggestedReformaItems"]
+    assert "eletrica" in va["suggestedReformaItems"]
+
+    # 3. Import official Prefeitura de SP ITBI CSV and verify street heatmap updates
+    sp_csv = (
+        "Nome do Logradouro;Bairro;Valor de Transação (declarado pelo contribuinte);Área Construída (m2);Data de Transação\n"
+        "Rua Mourato Coelho;Pinheiros;910.000,00;62,0;15/09/2026\n"
+        "Rua Mourato Coelho;Pinheiros;980.000,00;66,0;22/09/2026\n"
+    ).encode("utf-8")
+    imp = client.post(
+        "/api/itbi/import-csv",
+        files={"file": ("itbi_sp.csv", sp_csv, "text/csv")},
+        data={"defaultCity": "São Paulo"},
+    )
+    assert imp.status_code == 200
+    assert imp.json()["imported"] == 2
+
+    hm = client.get("/api/itbi/heatmap?slug=pinheiros-sp")
+    assert hm.status_code == 200
+    hm_body = hm.json()
+    assert hm_body["ok"] is True
+    assert hm_body["csvImportedCount"] == 2
+    assert hm_body["streets"][0]["source"] == "itbi_csv_prefeitura"

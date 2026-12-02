@@ -26,6 +26,8 @@ import {
   decodeShareState,
 } from './engine/urlParser.js';
 import { parseListingText } from './engine/textExtractor.js';
+import { auditDocumentText, SAMPLE_DOCUMENTS } from './engine/docAudit.js';
+import { buildStreetHeatmap, parseItbiCsvText } from './engine/itbiRegistry.js';
 import { TelemetryGlobe } from './components/globe.js';
 import {
   renderFairPriceGauge,
@@ -34,6 +36,7 @@ import {
   renderMarketBreakdownBar,
 } from './components/charts.js';
 import { renderNeighborhoodMiniMap } from './components/minimap.js';
+import { renderStreetHeatmapWidget } from './components/heatmap.js';
 
 const STORAGE_KEYS = {
   history: 'veredito_history_v1',
@@ -41,6 +44,7 @@ const STORAGE_KEYS = {
   checklist: 'veredito_checklist_v1',
   notes: 'veredito_notes_v1',
   budget: 'veredito_budget_v1',
+  itbiCsv: 'veredito_itbi_csv_v1',
 };
 
 const state = {
@@ -65,6 +69,8 @@ const state = {
     limiteRendaPct: 30,
   },
   minimapFilter: 'todos',
+  selectedStreetIdx: 0,
+  itbiCsvRows: [],
   pasteVisualTags: new Set(),
   pastePhotos: [],
   offerDiscountPct: null,
@@ -108,6 +114,7 @@ function init() {
   state.history = loadJSON(STORAGE_KEYS.history, []);
   const savedBudget = loadJSON(STORAGE_KEYS.budget, null);
   if (savedBudget) state.buyerBudget = { ...state.buyerBudget, ...savedBudget };
+  state.itbiCsvRows = loadJSON(STORAGE_KEYS.itbiCsv, []);
   state.avgSalePm2 = Math.round(REGIONAL_POLES.reduce((s, p) => s + p.pm2, 0) / REGIONAL_POLES.length);
   updateHeroCounter(null);
   updateSpotlight(REGIONAL_POLES[1]);
@@ -1234,17 +1241,24 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.arq.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker text-primary">Tópico 03 · Arquitetura &amp; Obra</span>
+          <span class="card-kicker text-primary">Tópico 03 · Arquitetura, Obra &amp; IA Visual</span>
           <h2 class="card-h3">Reforma &amp; <span class="accent-word">All-In</span></h2>
-          <p class="card-desc">Marque o que precisará fazer — o Caixa Hoje, o Teto Pessoal e o All-In/m² atualizam na hora.</p>
+          <p class="card-desc">Marque o que precisará fazer ou envie fotos para calibrar o orçamento automaticamente.</p>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
           <div class="topic-kpi">${formatBRL(reforma.reformaTotal)}</div>
           <span class="pill-tag">All-In ${critMap.arq.metrics[0].value}</span>
         </div>
+        <div class="reforma-photo-bar">
+          <span><strong>IA Visual nas fotos:</strong> detecta luz natural, estado de acabamento e sugere itens de reforma.</span>
+          <label class="itbi-csv-upload-btn" style="padding:6px 12px;">
+            <input type="file" id="reforma-photo-input" accept="image/*" multiple hidden />
+            <span>+ Analisar fotos</span>
+          </label>
+        </div>
         ${auditCues.length ? `
           <div style="padding:10px 14px;border-radius:14px;background:rgba(255,255,255,0.74);border:1px solid rgba(59,141,66,0.20);font-size:12.5px;color:var(--muted-fg);">
-            <strong style="color:var(--primary-deep);">Auditoria Texto/Fotos:</strong> ${escapeHtml(auditCues.slice(0, 3).join(' · '))}
+            <strong style="color:var(--primary-deep);">Auditoria Visual / Texto:</strong> ${escapeHtml(auditCues.slice(0, 3).join(' · '))}
           </div>
         ` : ''}
         <div class="reforma-grid">
@@ -1337,12 +1351,41 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.jur.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker text-primary">Tópico 08 · Due diligence</span>
+          <span class="card-kicker text-primary">Tópico 08 · Due diligence &amp; Leitor de PDF</span>
           <h2 class="card-h3">Segurança <span class="accent-word">Jurídica</span></h2>
           <p class="card-desc">${escapeHtml(critMap.jur.detail)}</p>
         </div>
         <div class="topic-metrics-grid">
           ${critMap.jur.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+        <div class="doc-audit-box">
+          <div class="doc-actions-row">
+            <label class="doc-upload-pill">
+              <input type="file" id="doc-pdf-input" accept=".pdf,.txt,.md" hidden />
+              <span>+ Auditar PDF (Matrícula · Ata · Memorial)</span>
+            </label>
+            ${(p.qa?.docAudits || []).length ? `<button type="button" class="text-link-btn" id="btn-clear-doc-audits">Limpar docs</button>` : ''}
+          </div>
+          <div class="doc-sample-row">
+            <span style="font-size:11.5px;color:var(--muted-fg);font-weight:600;">Testar exemplo:</span>
+            ${SAMPLE_DOCUMENTS.map((s) => `<button type="button" class="doc-sample-chip" data-sample-doc="${s.id}">${escapeHtml(s.label)}</button>`).join('')}
+          </div>
+          ${(p.qa?.docAudits || []).length ? `
+            <div class="doc-findings-list">
+              ${(p.qa.docAudits).flatMap((doc) =>
+                (doc.findings || []).slice(0, 4).map((f) => `
+                  <div class="signal-pill-card signal-${f.type}">
+                    <span class="signal-dot"></span>
+                    <div>
+                      <strong>${escapeHtml(f.tag)}</strong>
+                      <p>${escapeHtml(f.detail)}</p>
+                      ${f.excerpt ? `<div class="doc-excerpt">${escapeHtml(f.excerpt)}</div>` : ''}
+                    </div>
+                  </div>
+                `)
+              ).join('')}
+            </div>
+          ` : '<span style="font-size:12.5px;color:var(--muted-fg);">Detecta automaticamente penhora, alienação fiduciária, rateio extra, inadimplência alta, proibição de Airbnb e entrega no contrapiso.</span>'}
         </div>
       </article>
 
@@ -1356,6 +1399,11 @@ function renderAnalysisTopicCards(ev) {
           <h2 class="card-h3">Potencial <span class="accent-word">Short-Stay</span></h2>
           <p class="card-desc">${escapeHtml(critMap.abnb.detail)}</p>
         </div>
+        ${(p.qa?.docAudits || []).some((d) => d.shortStayBlocked) ? `
+          <div class="confidence-boost-bar" style="background:rgba(253,229,225,0.85);border-color:rgba(201,59,43,0.28);color:var(--danger);padding:10px 14px;font-size:12.5px;">
+            <strong>⚠ Atenção (Ata/Convenção):</strong> documento auditado indica proibição de Airbnb / curta temporada neste condomínio.
+          </div>
+        ` : ''}
         <div class="topic-kpi text-primary">${formatBRL(shortStay.liquidoMes)}<span style="font-size:15px;color:var(--muted-fg);">/mês líq.</span></div>
         <div class="topic-metrics-grid">
           ${critMap.abnb.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
@@ -1373,7 +1421,7 @@ function renderAnalysisTopicCards(ev) {
           <p class="card-desc">${escapeHtml(critMap.neg.detail)}</p>
         </div>
         <div class="signals-grid">
-          ${signals.slice(0, 4).map((s) => `
+          ${signals.slice(0, 5).map((s) => `
             <div class="signal-pill-card signal-${s.type}">
               <span class="signal-dot"></span>
               <div><strong>${escapeHtml(s.tag)}</strong><p>${escapeHtml(s.detail)}</p></div>
@@ -1385,6 +1433,33 @@ function renderAnalysisTopicCards(ev) {
         </button>
       </article>
     </div>
+
+    ${renderItbiHeatmapCard(ev)}
+  `;
+}
+
+function renderItbiHeatmapCard(ev) {
+  const heatmap = buildStreetHeatmap(ev.property, ev.neighborhood, state.itbiCsvRows);
+  return `
+    <article class="magie-card glass-card heatmap-card-full">
+      <div class="card-top-row" style="flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg></span>
+          <div>
+            <span class="card-kicker text-primary">Tópico 11 · Base Real de Escrituras ITBI</span>
+            <h2 class="card-h3" style="margin-top:2px;">Mapa de Calor <span class="accent-word">por Rua</span> · ${escapeHtml(ev.property.bairro)}</h2>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span class="pill-tag">Mediana ITBI: <strong>${formatBRL(heatmap.medianItbiPm2)}/m²</strong></span>
+          <span class="pill-tag" style="color:var(--primary-deep);">Spread médio escritura: <strong>${heatmap.avgSpreadPct}%</strong></span>
+        </div>
+      </div>
+      <p class="card-desc">Clique nos eixos de rua abaixo para comparar o <strong>valor real escriturado no cartório (ITBI)</strong> contra o preço pedido nos anúncios — ou importe uma planilha CSV oficial de ITBI da Prefeitura.</p>
+      <div id="heatmap-slot">
+        ${renderStreetHeatmapWidget(heatmap, state.selectedStreetIdx)}
+      </div>
+    </article>
   `;
 }
 
@@ -1646,6 +1721,185 @@ function bindDynamicTabEvents() {
     });
   };
   bindMiniMapInside();
+
+  // Street ITBI Heatmap interactive corridors + Prefeitura CSV import
+  const bindHeatmapInside = () => {
+    const slot = document.getElementById('heatmap-slot');
+    if (!slot) return;
+    const heatmap = buildStreetHeatmap(ev.property, ev.neighborhood, state.itbiCsvRows);
+    slot.querySelectorAll('[data-heat-idx]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.selectedStreetIdx = Number(el.getAttribute('data-heat-idx')) || 0;
+        slot.innerHTML = renderStreetHeatmapWidget(heatmap, state.selectedStreetIdx);
+        bindHeatmapInside();
+      });
+    });
+    slot.querySelector('#itbi-csv-input')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const parsed = parseItbiCsvText(text, ev.property.slug);
+      if (parsed.ok) {
+        state.itbiCsvRows = [...parsed.transactions, ...state.itbiCsvRows].slice(0, 600);
+        saveJSON(STORAGE_KEYS.itbiCsv, state.itbiCsvRows);
+        // Also persist on FastAPI SQLite when online
+        try {
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('defaultCity', ev.property.cidade || 'São Paulo');
+          fetch('/api/itbi/import-csv', { method: 'POST', body: fd }).catch(() => {});
+        } catch {
+          // offline ok
+        }
+        recomputeAndRenderResult();
+        showToast(`CSV ITBI importado: ${parsed.transactions.length} escrituras reais carregadas!`);
+      } else {
+        showToast(parsed.error || 'Não foi possível ler este CSV ITBI.');
+      }
+    });
+  };
+  bindHeatmapInside();
+
+  // PDF Due-Diligence Auditor (Matrícula · Atas · Memorial)
+  const applyDocAudit = (audit) => {
+    if (!audit || !state.currentProperty) return;
+    const prevDocs = Array.isArray(state.currentProperty.qa?.docAudits) ? state.currentProperty.qa.docAudits : [];
+    const nextDocs = [audit, ...prevDocs.filter((d) => d.docType !== audit.docType)].slice(0, 3);
+    const nextReformaIds = Array.from(new Set([
+      ...(state.finOptions.activeReformaIds || ev.reforma.items.filter((i) => i.active).map((i) => i.id)),
+      ...(audit.suggestedReformaItems || []),
+    ]));
+    state.finOptions.activeReformaIds = nextReformaIds;
+    state.currentProperty = {
+      ...state.currentProperty,
+      qa: {
+        ...(state.currentProperty.qa || {}),
+        hasGas: audit.hasGasOverride !== null && audit.hasGasOverride !== undefined
+          ? audit.hasGasOverride
+          : state.currentProperty.qa?.hasGas,
+        docAudits: nextDocs,
+      },
+    };
+    recomputeAndRenderResult();
+    showToast(audit.summary || 'Documento auditado com sucesso!');
+  };
+
+  document.getElementById('doc-pdf-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    let audit = null;
+    if (/\.pdf$/i.test(file.name)) {
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        const resp = await fetch('/api/audit-document', { method: 'POST', body: fd });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.ok && data.audit) audit = data.audit;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!audit) {
+      const rawTxt = await file.text();
+      audit = auditDocumentText(rawTxt, 'auto', file.name);
+    }
+    applyDocAudit(audit);
+  });
+
+  document.querySelectorAll('[data-sample-doc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sample = SAMPLE_DOCUMENTS.find((s) => s.id === btn.getAttribute('data-sample-doc'));
+      if (!sample) return;
+      const audit = auditDocumentText(sample.text, sample.docType, `${sample.id}.pdf`);
+      applyDocAudit(audit);
+    });
+  });
+
+  document.getElementById('btn-clear-doc-audits')?.addEventListener('click', () => {
+    if (!state.currentProperty) return;
+    state.currentProperty = {
+      ...state.currentProperty,
+      qa: { ...(state.currentProperty.qa || {}), docAudits: [] },
+    };
+    recomputeAndRenderResult();
+    showToast('Auditorias de documentos removidas.');
+  });
+
+  // Topic 03 Quick Photo AI Visual Audit (Canvas optical + optional Gemini Vision backend)
+  document.getElementById('reforma-photo-input')?.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []).slice(0, 6);
+    if (!files.length || !state.currentProperty) return;
+    showToast(`Analisando ${files.length} foto(s) do imóvel...`);
+    const analyzed = await Promise.all(files.map((file) => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = 64;
+          c.height = 64;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, 64, 64);
+          const d = ctx.getImageData(0, 0, 64, 64).data;
+          let lum = 0;
+          let warmth = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            lum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            warmth += d[i] - d[i + 2];
+          }
+          const px = 64 * 64;
+          const resizedB64 = c.toDataURL('image/jpeg', 0.72).split(',')[1] || '';
+          resolve({ name: file.name, avgLum: Math.round(lum / px), warmth: Math.round(warmth / px), dataBase64: resizedB64, mimeType: 'image/jpeg' });
+        };
+        img.onerror = () => resolve({ name: file.name, avgLum: 130, warmth: 5, dataBase64: '', mimeType: 'image/jpeg' });
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    })));
+
+    let visualAudit = null;
+    try {
+      const resp = await fetch('/api/audit-photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photos: analyzed, tags: [] }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && data.visualAudit) visualAudit = data.visualAudit;
+      }
+    } catch {
+      // local optical fallback below
+    }
+
+    if (!visualAudit) {
+      const meanLum = analyzed.reduce((s, x) => s + x.avgLum, 0) / analyzed.length;
+      const meanWarm = analyzed.reduce((s, x) => s + x.warmth, 0) / analyzed.length;
+      const items = ['pintura', 'box'];
+      const cues = [];
+      if (meanLum >= 148) cues.push(`${analyzed.length} foto(s): boa iluminação natural`);
+      else if (meanLum < 105) { items.push('eletrica'); cues.push(`${analyzed.length} foto(s): luz baixa — reforço LED sugerido`); }
+      else cues.push(`${analyzed.length} foto(s): iluminação moderada`);
+      if (meanWarm > 20) { items.push('piso'); cues.push('Tonalidade quente/antiga detectada — verificar pisos e acabamentos'); }
+      visualAudit = {
+        engine: 'optical_local_canvas',
+        conditionLabel: items.length <= 2 ? 'Conservado / Reforma leve' : 'Atualização estética recomendada',
+        suggestedReformaItems: items,
+        detectedCues: cues,
+        photoCount: analyzed.length,
+      };
+    }
+
+    state.finOptions.activeReformaIds = visualAudit.suggestedReformaItems;
+    state.currentProperty = {
+      ...state.currentProperty,
+      qa: { ...(state.currentProperty.qa || {}), visualAudit },
+    };
+    recomputeAndRenderResult();
+    showToast(`IA Visual concluída (${visualAudit.conditionLabel}) — orçamento de reforma calibrado!`);
+  });
 
   ['fin-entrada', 'fin-fgts', 'fin-juros', 'fin-anos'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => {
