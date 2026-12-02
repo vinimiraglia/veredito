@@ -3675,15 +3675,15 @@ wobnimo-mascot.wobnimo-dot-host {
 /* ==========================================================================
    V9: AIRBNB VISUAL DESIGN SYSTEM (ENTIRE PLATFORM — ZERO IA CHANGES)
    Pure #FFFFFF Canvas · #222222 Warm Charcoal Ink · #6A6A6A Secondary Copy
-   #FF385C Rausch Coral Primary · #DDDDDD / #EBEBEB Hairlines · Generous Rhythm
+   #111111 Monochrome Black Primary · #DDDDDD / #EBEBEB Hairlines · Generous Rhythm
    ========================================================================== */
 :root {
   --bg: #ffffff;
   --fg: #222222;
   --muted-fg: #6a6a6a;
-  --primary: #ff385c;
-  --primary-deep: #e31c5f;
-  --primary-gradient: linear-gradient(90deg, #e61e4d 0%, #e31c5f 50%, #d70466 100%);
+  --primary: #111111;
+  --primary-deep: #000000;
+  --primary-gradient: linear-gradient(180deg, #222222 0%, #111111 100%);
   --airbnb-border: #dddddd;
   --airbnb-divider: #ebebeb;
   --airbnb-surface: #f7f7f7;
@@ -3731,7 +3731,7 @@ body.is-home .magie-header {
   max-width: 1120px;
 }
 
-/* Airbnb Brand Mark */
+/* Brand Mark */
 .brand-btn {
   background: transparent !important;
   border: 0 !important;
@@ -3741,17 +3741,17 @@ body.is-home .magie-header {
 }
 
 .brand-dot {
-  width: 11px;
-  height: 11px;
-  background: #ff385c;
-  box-shadow: 0 0 0 4px rgba(255, 56, 92, 0.14);
+  width: 10px;
+  height: 10px;
+  background: #111111;
+  box-shadow: 0 0 0 4px rgba(17, 17, 17, 0.10);
 }
 
 .brand-word {
   font-size: 19px;
   font-weight: 700;
   letter-spacing: -0.03em;
-  color: #ff385c;
+  color: #111111;
 }
 
 /* Airbnb Center Goal Tabs (like "Acomodações | Experiências") */
@@ -3793,10 +3793,10 @@ body.is-home .magie-header {
   bottom: 2px;
   height: 2px;
   border-radius: 2px;
-  background: #222222;
+  background: #111111;
 }
 
-/* Airbnb Signature Buttons */
+/* Signature Buttons */
 .btn-pill {
   border-radius: 10px;
   font-weight: 600;
@@ -3804,16 +3804,16 @@ body.is-home .magie-header {
 }
 
 .btn-pill-primary {
-  background: var(--primary-gradient);
+  background: #111111;
   color: #ffffff;
   border: 0;
-  box-shadow: 0 2px 8px rgba(255, 56, 92, 0.24);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
 }
 
 .btn-pill-primary:hover {
-  background: linear-gradient(90deg, #d70466 0%, #bd1e59 100%);
+  background: #000000;
   transform: none;
-  box-shadow: 0 4px 14px rgba(227, 28, 95, 0.30);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
 }
 
 .btn-pill-glass {
@@ -3866,13 +3866,13 @@ body.is-home .magie-header {
 }
 
 .home-google-title {
-  color: #222222;
+  color: #111111;
   font-weight: 700;
   letter-spacing: -0.04em;
 }
 
 .home-title-dot {
-  color: #ff385c;
+  color: #111111;
 }
 
 .home-google-subtitle {
@@ -3898,7 +3898,7 @@ body.is-home .magie-header {
 }
 
 .google-search-bar.openai-composer:focus-within {
-  border-color: #222222;
+  border-color: #111111;
   box-shadow: var(--airbnb-shadow-lg);
 }
 
@@ -3918,12 +3918,12 @@ body.is-home .magie-header {
 .openai-send-btn {
   width: 48px;
   height: 48px;
-  background: var(--primary-gradient);
-  box-shadow: 0 2px 8px rgba(255, 56, 92, 0.28);
+  background: #111111;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.20);
 }
 
 .openai-send-btn:hover {
-  background: linear-gradient(90deg, #d70466 0%, #bd1e59 100%);
+  background: #000000;
   transform: scale(1.03);
 }
 
@@ -4018,8 +4018,10 @@ body.is-home .magie-header {
 }
 
 .featured-prop-cta {
-  color: #ff385c;
+  color: #111111;
   font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* ==========================================================================
@@ -4057,8 +4059,8 @@ body.is-home .magie-header {
 }
 
 #view-result .tab-pill.is-active {
-  color: #222222 !important;
-  border-bottom-color: #222222 !important;
+  color: #111111 !important;
+  border-bottom-color: #111111 !important;
 }
 
 #view-result .result-tools .btn-pill {
@@ -4106,7 +4108,7 @@ body.is-home .magie-header {
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.025em;
-  color: #222222;
+  color: #111111;
 }
 
 .verdict-votes-sub {
@@ -4152,8 +4154,8 @@ body.is-home .magie-header {
 
 .verdict-conf-btn {
   border-radius: 8px;
-  border: 1px solid #222222;
-  color: #222222;
+  border: 1px solid #111111;
+  color: #111111;
   background: #ffffff;
   padding: 8px 14px;
 }
@@ -4178,7 +4180,7 @@ body.is-home .magie-header {
 .verdict-num-item strong {
   font-size: clamp(24px, 2.6vw, 30px);
   font-weight: 600;
-  color: #222222;
+  color: #111111;
   letter-spacing: -0.025em;
 }
 
@@ -4188,7 +4190,7 @@ body.is-home .magie-header {
 }
 
 .text-primary, .accent-word {
-  color: #ff385c !important;
+  color: #111111 !important;
 }
 
 .openai-verdict-dock {
@@ -4198,7 +4200,7 @@ body.is-home .magie-header {
 }
 
 .openai-step-priority { background: #008a05; box-shadow: 0 0 0 4px rgba(0, 138, 5, 0.14); }
-.openai-step-negotiate { background: #ff385c; box-shadow: 0 0 0 4px rgba(255, 56, 92, 0.14); }
+.openai-step-negotiate { background: #d97706; box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.16); }
 .openai-step-caution { background: #c13515; box-shadow: 0 0 0 4px rgba(193, 53, 21, 0.15); }
 
 /* Section Header — Airbnb Listing Subsection Title */
@@ -4212,7 +4214,7 @@ body.is-home .magie-header {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.02em;
-  color: #222222;
+  color: #111111;
 }
 
 .pillar-section-label span {
@@ -4244,7 +4246,7 @@ body.is-home .magie-header {
 .agent-card-minimal .agent-id-copy strong {
   font-size: 18px;
   font-weight: 600;
-  color: #222222;
+  color: #111111;
 }
 
 .agent-id-role {
@@ -4271,7 +4273,7 @@ body.is-home .magie-header {
 .agent-metric-val {
   font-size: 20px;
   font-weight: 600;
-  color: #222222;
+  color: #111111;
 }
 
 .agent-metric-sub {
@@ -4289,8 +4291,8 @@ body.is-home .magie-header {
 }
 
 .agent-inline-link:hover {
-  color: #ff385c;
-  text-decoration-color: #ff385c;
+  color: #000000;
+  text-decoration-color: #000000;
 }
 
 .agent-card-foot {
@@ -4306,16 +4308,16 @@ body.is-home .magie-header {
 .agent-open-arrow {
   font-size: 13.5px;
   font-weight: 600;
-  color: #222222;
+  color: #111111;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .agent-card-minimal:hover .agent-open-arrow {
-  color: #ff385c;
+  color: #000000;
 }
 
-/* Status Pills — Crisp Airbnb Semantic Tints */
+/* Status Pills — Crisp Semantic Tints */
 .dot-stance-aprova,
 .pill-tag-green {
   background: #edf7ed;
@@ -4360,7 +4362,7 @@ body.is-home .magie-header {
 
 .sheet-agent-quote {
   background: #f7f7f7;
-  border-left: 3px solid #ff385c;
+  border-left: 3px solid #111111;
   color: #222222;
 }
 
