@@ -3672,9 +3672,759 @@ wobnimo-mascot.wobnimo-dot-host {
   .verdict-hero-card, .magie-card { padding: 22px; border-radius: 24px; }
 }
 
+/* ==========================================================================
+   V9: AIRBNB VISUAL DESIGN SYSTEM (ENTIRE PLATFORM — ZERO IA CHANGES)
+   Pure #FFFFFF Canvas · #222222 Warm Charcoal Ink · #6A6A6A Secondary Copy
+   #FF385C Rausch Coral Primary · #DDDDDD / #EBEBEB Hairlines · Generous Rhythm
+   ========================================================================== */
+:root {
+  --bg: #ffffff;
+  --fg: #222222;
+  --muted-fg: #6a6a6a;
+  --primary: #ff385c;
+  --primary-deep: #e31c5f;
+  --primary-gradient: linear-gradient(90deg, #e61e4d 0%, #e31c5f 50%, #d70466 100%);
+  --airbnb-border: #dddddd;
+  --airbnb-divider: #ebebeb;
+  --airbnb-surface: #f7f7f7;
+  --airbnb-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.05);
+  --airbnb-shadow-md: 0 6px 16px rgba(0, 0, 0, 0.08);
+  --airbnb-shadow-lg: 0 6px 24px rgba(0, 0, 0, 0.12);
+  --openai-border: #ebebeb;
+  --openai-border-hover: #dddddd;
+}
+
+html, body, body.is-home {
+  background: #ffffff !important;
+  color: #222222;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: #222222;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  font-weight: 500;
+}
+a:hover {
+  color: #000000;
+}
+
+/* Airbnb Clean White Sticky Top Header */
+.magie-header {
+  background: #ffffff;
+  border-bottom: 1px solid #ebebeb;
+  padding: 16px 32px;
+}
+
+body.is-home .magie-header {
+  border-bottom-color: transparent;
+}
+
+.magie-header.is-scrolled {
+  background: rgba(255, 255, 255, 0.96);
+  border-bottom: 1px solid #ebebeb;
+  padding: 14px 32px;
+}
+
+.magie-header-inner {
+  max-width: 1120px;
+}
+
+/* Airbnb Brand Mark */
+.brand-btn {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 6px 4px !important;
+  gap: 9px;
+}
+
+.brand-dot {
+  width: 11px;
+  height: 11px;
+  background: #ff385c;
+  box-shadow: 0 0 0 4px rgba(255, 56, 92, 0.14);
+}
+
+.brand-word {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #ff385c;
+}
+
+/* Airbnb Center Goal Tabs (like "Acomodações | Experiências") */
+.header-pills {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  gap: 8px;
+}
+
+.nav-pill {
+  padding: 10px 16px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: #6a6a6a;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.nav-pill:hover {
+  background: #f7f7f7;
+  color: #222222;
+}
+
+.nav-pill.is-active {
+  background: transparent !important;
+  color: #222222 !important;
+  font-weight: 600;
+  box-shadow: none !important;
+  position: relative;
+}
+
+.nav-pill.is-active::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: #222222;
+}
+
+/* Airbnb Signature Buttons */
+.btn-pill {
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.btn-pill-primary {
+  background: var(--primary-gradient);
+  color: #ffffff;
+  border: 0;
+  box-shadow: 0 2px 8px rgba(255, 56, 92, 0.24);
+}
+
+.btn-pill-primary:hover {
+  background: linear-gradient(90deg, #d70466 0%, #bd1e59 100%);
+  transform: none;
+  box-shadow: 0 4px 14px rgba(227, 28, 95, 0.30);
+}
+
+.btn-pill-glass {
+  background: #ffffff;
+  color: #222222;
+  border: 1px solid #dddddd;
+  box-shadow: none;
+}
+
+.btn-pill-glass:hover {
+  background: #f7f7f7;
+  border-color: #222222;
+}
+
+#header-search-trigger {
+  border-radius: 999px;
+  padding: 9px 16px;
+  font-size: 13.5px;
+  background: #ffffff;
+  color: #222222;
+  border: 1px solid #dddddd;
+  box-shadow: var(--airbnb-shadow-sm);
+}
+
+#header-search-trigger:hover {
+  background: #ffffff;
+  box-shadow: var(--airbnb-shadow-md);
+}
+
+#header-search-trigger .kbd-on-green {
+  background: #f7f7f7;
+  border-color: #dddddd;
+  color: #6a6a6a;
+}
+
+/* ==========================================================================
+   HOME — AIRBNB PILL SEARCH + 6 3D MASCOTS + 3 LISTING CARDS
+   ========================================================================== */
+.home-google-shell {
+  max-width: 1120px;
+  padding: 120px 32px 88px;
+}
+
+.home-dots-crew {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  box-shadow: var(--airbnb-shadow-sm);
+  padding: 6px 16px;
+  margin-bottom: 24px;
+}
+
+.home-google-title {
+  color: #222222;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.home-title-dot {
+  color: #ff385c;
+}
+
+.home-google-subtitle {
+  color: #6a6a6a;
+  font-size: 17px;
+  margin-top: 12px;
+}
+
+/* Iconic Airbnb Elevated Pill Search Bar */
+.google-search-bar.openai-composer {
+  min-height: 66px;
+  padding: 8px 9px 8px 26px;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  box-shadow: var(--airbnb-shadow-sm);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.google-search-bar.openai-composer:hover {
+  border-color: #cccccc;
+  box-shadow: var(--airbnb-shadow-md);
+}
+
+.google-search-bar.openai-composer:focus-within {
+  border-color: #222222;
+  box-shadow: var(--airbnb-shadow-lg);
+}
+
+.google-search-icon {
+  color: #222222;
+}
+
+.google-search-input {
+  font-size: 15.5px;
+  color: #222222;
+}
+
+.google-search-input::placeholder {
+  color: #717171;
+}
+
+.openai-send-btn {
+  width: 48px;
+  height: 48px;
+  background: var(--primary-gradient);
+  box-shadow: 0 2px 8px rgba(255, 56, 92, 0.28);
+}
+
+.openai-send-btn:hover {
+  background: linear-gradient(90deg, #d70466 0%, #bd1e59 100%);
+  transform: scale(1.03);
+}
+
+.google-btn-secondary {
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  color: #222222;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 20px;
+  box-shadow: none;
+}
+
+.google-btn-secondary:hover {
+  background: #f7f7f7;
+  border-color: #222222;
+  box-shadow: none;
+}
+
+/* 3 Featured Property Cards — Airbnb Listing Card Rhythm */
+.home-featured-section {
+  max-width: 1040px;
+  margin-top: 68px;
+  padding-top: 36px;
+  border-top: 1px solid #ebebeb;
+}
+
+.home-featured-head {
+  margin-bottom: 20px;
+  padding-inline: 0;
+}
+
+.home-featured-head h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  color: #222222;
+}
+
+.home-featured-grid {
+  gap: 24px;
+}
+
+.featured-prop-card {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  padding: 24px;
+  gap: 18px;
+  box-shadow: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.featured-prop-card:hover {
+  transform: translateY(-2px);
+  border-color: #dddddd;
+  box-shadow: var(--airbnb-shadow-md);
+}
+
+.featured-prop-source {
+  font-size: 13px;
+  font-weight: 500;
+  color: #6a6a6a;
+}
+
+.featured-prop-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: #222222;
+  letter-spacing: -0.015em;
+}
+
+.featured-prop-specs {
+  font-size: 14px;
+  color: #6a6a6a;
+}
+
+.featured-prop-foot {
+  padding-top: 14px;
+  border-top: 1px solid #ebebeb;
+}
+
+.featured-prop-price strong {
+  font-size: 17px;
+  font-weight: 600;
+  color: #222222;
+  text-decoration: underline;
+  text-decoration-color: rgba(34, 34, 34, 0.22);
+  text-underline-offset: 3px;
+}
+
+.featured-prop-cta {
+  color: #ff385c;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   RESULTS PAGE — AIRBNB LISTING DETAIL SPACING & VISUAL CRAFT
+   ========================================================================== */
+#view-result {
+  background: #ffffff;
+  padding-top: 76px;
+  padding-bottom: 96px;
+}
+
+#view-result .result-sticky-bar {
+  background: #ffffff;
+  border-bottom: 1px solid #ebebeb;
+  top: 72px;
+}
+
+#view-result .result-sticky-inner,
+#view-result .result-container {
+  max-width: 1040px;
+}
+
+#view-result .result-container {
+  padding-top: 36px;
+}
+
+#view-result .result-tabs {
+  gap: 28px;
+}
+
+#view-result .tab-pill {
+  padding: 15px 0 14px !important;
+  font-size: 14.5px;
+  color: #6a6a6a;
+}
+
+#view-result .tab-pill.is-active {
+  color: #222222 !important;
+  border-bottom-color: #222222 !important;
+}
+
+#view-result .result-tools .btn-pill {
+  color: #222222;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border-radius: 8px;
+  padding: 8px 11px;
+}
+
+#view-result .result-tools .btn-pill:hover {
+  background: #f7f7f7;
+}
+
+/* Opening Verdict Card — Airbnb Elevated Detail Card */
+.openai-verdict-card {
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 16px;
+  box-shadow: var(--airbnb-shadow-md);
+  margin-bottom: 48px;
+}
+
+.openai-verdict-body {
+  padding: 36px 40px 32px;
+  gap: 26px;
+}
+
+.verdict-calm-meta {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #6a6a6a;
+}
+
+.verdict-calm-prop {
+  font-size: 14.5px;
+  color: #6a6a6a;
+}
+
+.verdict-calm-headline {
+  font-size: clamp(28px, 3.4vw, 38px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #222222;
+}
+
+.verdict-votes-sub {
+  font-size: 14px;
+  color: #6a6a6a;
+}
+
+.verdict-explain-block {
+  border-top: 1px solid #ebebeb;
+  padding-top: 24px;
+  gap: 22px;
+}
+
+.verdict-narrative {
+  font-size: 16px;
+  line-height: 1.65;
+  color: #222222;
+}
+
+.verdict-takeaways {
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 20px 24px;
+  gap: 28px;
+}
+
+.takeaway-label.is-pro { color: #008a05; }
+.takeaway-label.is-warn { color: #c13515; }
+
+.verdict-takeaway-col li {
+  font-size: 14px;
+  line-height: 1.55;
+  color: #222222;
+}
+
+.verdict-conf-callout {
+  background: #fff8eb;
+  border: 1px solid #f5d08a;
+  border-radius: 12px;
+  padding: 16px 20px;
+}
+
+.verdict-conf-btn {
+  border-radius: 8px;
+  border: 1px solid #222222;
+  color: #222222;
+  background: #ffffff;
+  padding: 8px 14px;
+}
+
+.verdict-conf-btn:hover {
+  background: #f7f7f7;
+}
+
+/* 3-Number Rail — Clean Airbnb Pricing / Stats Row */
+.verdict-numbers-rail {
+  padding-top: 24px;
+  border-top: 1px solid #ebebeb;
+  gap: 24px;
+}
+
+.verdict-num-item span {
+  font-size: 13px;
+  font-weight: 500;
+  color: #6a6a6a;
+}
+
+.verdict-num-item strong {
+  font-size: clamp(24px, 2.6vw, 30px);
+  font-weight: 600;
+  color: #222222;
+  letter-spacing: -0.025em;
+}
+
+.verdict-num-item small {
+  font-size: 13px;
+  color: #6a6a6a;
+}
+
+.text-primary, .accent-word {
+  color: #ff385c !important;
+}
+
+.openai-verdict-dock {
+  background: #f7f7f7;
+  border-top: 1px solid #ebebeb;
+  padding: 20px 40px;
+}
+
+.openai-step-priority { background: #008a05; box-shadow: 0 0 0 4px rgba(0, 138, 5, 0.14); }
+.openai-step-negotiate { background: #ff385c; box-shadow: 0 0 0 4px rgba(255, 56, 92, 0.14); }
+.openai-step-caution { background: #c13515; box-shadow: 0 0 0 4px rgba(193, 53, 21, 0.15); }
+
+/* Section Header — Airbnb Listing Subsection Title */
+.pillar-section-label {
+  margin-bottom: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #ebebeb;
+}
+
+.pillar-section-label h2 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #222222;
+}
+
+.pillar-section-label span {
+  font-size: 14px;
+  color: #6a6a6a;
+}
+
+/* 6 3D Specialist Cards — Airbnb Review / Host Card Craft */
+.agents-insights-grid {
+  gap: 24px;
+}
+
+.agent-card-minimal {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  padding: 28px;
+  gap: 18px;
+  box-shadow: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.agent-card-minimal:hover {
+  transform: translateY(-2px);
+  border-color: #dddddd;
+  box-shadow: var(--airbnb-shadow-md);
+}
+
+.agent-card-minimal .agent-id-copy strong {
+  font-size: 18px;
+  font-weight: 600;
+  color: #222222;
+}
+
+.agent-id-role {
+  font-size: 14px;
+  color: #6a6a6a;
+}
+
+.agent-opinion-text {
+  font-size: 15px;
+  line-height: 1.58;
+  color: #222222;
+}
+
+.agent-metric-minimal {
+  padding-top: 16px;
+  border-top: 1px solid #ebebeb;
+}
+
+.agent-metric-label {
+  font-size: 12px;
+  color: #6a6a6a;
+}
+
+.agent-metric-val {
+  font-size: 20px;
+  font-weight: 600;
+  color: #222222;
+}
+
+.agent-metric-sub {
+  font-size: 13px;
+  color: #6a6a6a;
+}
+
+.agent-inline-link {
+  color: #222222;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: rgba(34, 34, 34, 0.30);
+  text-underline-offset: 2px;
+}
+
+.agent-inline-link:hover {
+  color: #ff385c;
+  text-decoration-color: #ff385c;
+}
+
+.agent-card-foot {
+  padding-top: 14px;
+  border-top: 1px solid #ebebeb;
+}
+
+.agent-kb-line {
+  font-size: 12.5px;
+  color: #6a6a6a;
+}
+
+.agent-open-arrow {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #222222;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.agent-card-minimal:hover .agent-open-arrow {
+  color: #ff385c;
+}
+
+/* Status Pills — Crisp Airbnb Semantic Tints */
+.dot-stance-aprova,
+.pill-tag-green {
+  background: #edf7ed;
+  color: #008a05;
+  border: 1px solid rgba(0, 138, 5, 0.18);
+}
+
+.dot-stance-negociar,
+.pill-tag-warn {
+  background: #fff8eb;
+  color: #b45309;
+  border: 1px solid rgba(180, 83, 9, 0.20);
+}
+
+.dot-stance-alerta,
+.pill-tag-red {
+  background: #fff1f0;
+  color: #c13515;
+  border: 1px solid rgba(193, 53, 21, 0.20);
+}
+
+/* Specialist Story Sheet & Modals — Airbnb Dialog Craft */
+.today-sheet-backdrop,
+.glass-modal-backdrop {
+  background: rgba(34, 34, 34, 0.48);
+  backdrop-filter: blur(4px);
+}
+
+.today-sheet-panel,
+.glass-modal {
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 16px;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.18);
+}
+
+.openai-sheet-banner {
+  background: #ffffff;
+  border-bottom: 1px solid #ebebeb;
+  padding: 28px 64px 24px 36px;
+}
+
+.sheet-agent-quote {
+  background: #f7f7f7;
+  border-left: 3px solid #ff385c;
+  color: #222222;
+}
+
+.sheet-subtab-btn {
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  color: #222222;
+}
+
+.sheet-subtab-btn:hover {
+  border-color: #222222;
+  background: #f7f7f7;
+}
+
+.sheet-subtab-btn.is-active {
+  background: #222222;
+  border-color: #222222;
+  color: #ffffff;
+}
+
+.today-sheet-body {
+  padding: 28px 36px;
+}
+
+.today-sheet-nav {
+  background: #ffffff;
+  border-top: 1px solid #ebebeb;
+  padding: 18px 36px;
+}
+
+.today-sheet-close {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  color: #222222;
+}
+
+.today-sheet-close:hover {
+  background: #f7f7f7;
+}
+
+/* Other tabs (Proposta, Comparar, Visita) harmonized to pure Airbnb white + #EBEBEB */
+.magie-card,
+.glass-card,
+.glass-volt,
+.glass-sky,
+.glass-sand,
+.glass-sage {
+  background: #ffffff !important;
+  border: 1px solid #ebebeb !important;
+  border-radius: 16px !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 820px) {
+  .magie-header { padding: 12px 20px; }
+  .home-google-shell { padding: 100px 20px 56px; }
+  .openai-verdict-body, .openai-verdict-dock { padding: 24px 20px; }
+  .agent-card-minimal { padding: 22px 20px; }
+  .openai-sheet-banner, .today-sheet-body, .today-sheet-nav { padding-inline: 20px; }
+}
+
 @media print {
   body { background: #ffffff; color: #111111; }
   .ambient-bg, .magie-header, .result-sticky-bar, .drawer-strip, .btn-pill, .toast, #view-home, .glass-modal-backdrop { display: none !important; }
   #view-result { display: block !important; padding-top: 0; }
-  .verdict-hero-card, .magie-card, .today-story-hero, .today-card { break-inside: avoid; box-shadow: none !important; border: 1px solid #d4d4d8 !important; }
+  .verdict-hero-card, .magie-card, .today-story-hero, .today-card, .openai-verdict-card, .agent-insight-card { break-inside: avoid; box-shadow: none !important; border: 1px solid #d4d4d8 !important; }
 }
