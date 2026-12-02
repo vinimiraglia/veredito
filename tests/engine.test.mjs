@@ -345,3 +345,20 @@ test('IBGE 2022 micro-profile, 12m Short-Stay seasonality, Lot Geo-Risk, live ma
   assert.ok(simulateNegotiationOffer(ev, 8).whatsappText.includes('-6%'));
 });
 
+import { AGENT_ROSTER, evaluateAgentCouncil } from '../frontend/js/engine/agents.js';
+
+test('6-Specialist Dot Agent Council runs each agent knowledge base and synthesizes final consensus', () => {
+  assert.equal(AGENT_ROSTER.length, 6);
+  const ev = evaluateProperty(CATALOG_PROPERTIES[3], { goal: 'moradia' });
+  const council = evaluateAgentCouncil(ev);
+  assert.equal(council.agents.length, 6);
+  assert.ok(council.consensusScore >= 7.0 && council.consensusScore <= 10);
+  assert.equal(council.votes.aprova + council.votes.negociar + council.votes.alerta, 6);
+  for (const ag of council.agents) {
+    assert.ok(ag.knowledgeBase.sources.length >= 2);
+    assert.ok(ag.opinion.length > 20);
+    assert.ok(['aprova', 'negociar', 'alerta'].includes(ag.stance));
+  }
+});
+
+

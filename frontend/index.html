@@ -40,20 +40,23 @@
     </div>
   </header>
 
-  <!-- HOME VIEW — CALM GOOGLE-STYLE SEARCH + 3 FEATURED PROPERTIES (ZERO BACKGROUND ANIMATION) -->
+  <!-- HOME VIEW — OPENAI-STYLE CALM COMPOSER + 6 SPECIALIST DOTS + 3 FEATURED PROPERTIES -->
   <main id="view-home" class="home-google-shell">
     <section class="home-google-center" aria-label="Analisar anúncio de imóvel">
+      <!-- OpenAI Dots Specialist Squad Strip -->
+      <div class="home-dots-crew" id="home-dots-crew" aria-label="Nossos 6 agentes especialistas"></div>
+
       <div class="home-google-brand">
         <h1 class="home-google-title">
           Veredito<span class="home-title-dot" aria-hidden="true">.</span>
         </h1>
         <p class="home-google-subtitle">
-          Cole o link do imóvel e descubra se vale a pena comprar.
+          Cole o link do imóvel. Nossos 6 especialistas analisam para você.
         </p>
       </div>
 
       <form class="google-search-form" id="home-url-form" autocomplete="off">
-        <div class="google-search-bar" id="home-url-bar">
+        <div class="google-search-bar openai-composer" id="home-url-bar">
           <span class="google-search-icon" aria-hidden="true">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"/>
@@ -71,15 +74,17 @@
           />
           <span class="portal-tag" id="portal-detect-pill" hidden></span>
           <button type="button" class="google-clear-btn" id="home-clear-url" aria-label="Limpar busca" hidden>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+          <button type="submit" class="openai-send-btn" id="home-analyze-btn" aria-label="Analisar imóvel" title="Analisar imóvel">
+            <span class="btn-label" hidden>Analisar</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
           </button>
         </div>
 
         <div class="google-search-actions">
-          <button type="submit" class="btn-pill btn-pill-primary google-btn-primary" id="home-analyze-btn">
-            <span class="btn-label">Analisar imóvel</span>
-          </button>
           <button type="button" class="btn-pill google-btn-secondary" id="home-open-paste-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
             <span>Colar texto ou fotos</span>
           </button>
         </div>

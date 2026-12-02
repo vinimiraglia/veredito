@@ -398,3 +398,57 @@ def test_v3_macro_price_history_itbi_cleaning_and_lot_georisk(tmp_path):
     assert geo["verticalizationRisk"] == "alto"
     assert "Congonhas" in (geo["flightCorridor"] or "")
 
+
+def test_specialist_agent_council_and_knowledge_bases(tmp_path):
+    server.db = VereditoDB(tmp_path / "agents_test.db")
+    client = TestClient(server.app)
+
+    # 1. Roster exposes 6 specialist Dot agents with dedicated knowledge bases
+    roster_res = client.get("/api/agents/roster")
+    assert roster_res.status_code == 200
+    roster = roster_res.json()
+    assert roster["ok"] is True
+    assert roster["count"] == 6
+    ids = {a["agentId"] for a in roster["agents"]}
+    assert ids == {"val", "caco", "bia", "leo", "rafa", "julia"}
+    for ag in roster["agents"]:
+        assert ag["knowledgeBase"]["domain"]
+        assert len(ag["knowledgeBase"]["sources"]) >= 2
+
+    # 2. Council synthesizes final verdict from all 6 specialists
+    prop = {
+        "nome": "Apartamento 2Q · Vila Mariana",
+        "cidade": "São Paulo",
+        "bairro": "Vila Mariana",
+        "slug": "vila-mariana-sp",
+        "end": "Rua Vergueiro, 2890",
+        "est": "pronto",
+        "preco": 840000,
+        "m2Min": 68,
+        "vagas": 1,
+        "qa": {"condMes": 920, "iptuMes": 230, "walkScore": 91, "daysListed": 22},
+    }
+    res = client.post("/api/agents/analyze", json={"property": prop, "goal": "moradia"})
+    assert res.status_code == 200
+    council = res.json()["council"]
+    assert len(council["agents"]) == 6
+    assert 0 < council["final_score"] <= 10
+    assert sum(council["votes"].values()) == 6
+    assert council["tier"] in ("priority", "negotiate", "caution")
+
+    # 3. Critical legal PDF finding triggers Júlia alert and forces caution tier
+    prop_risk = {
+        **prop,
+        "qa": {
+            **prop["qa"],
+            "docAudits": [{"findings": [{"severity": "critical", "title": "Penhora judicial na matrícula"}]}],
+        },
+    }
+    res_risk = client.post("/api/agents/analyze", json={"property": prop_risk, "goal": "moradia"})
+    assert res_risk.status_code == 200
+    council_risk = res_risk.json()["council"]
+    julia = next(a for a in council_risk["agents"] if a["agent_id"] == "julia")
+    assert julia["stance"] == "alerta"
+    assert council_risk["tier"] == "caution"
+
+

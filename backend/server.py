@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .agents import get_agent_roster_payload, run_agent_council
 from .benchmarks import (
     ALL_BENCHMARKS_BY_SLUG,
     GRANULAR_NEIGHBORHOODS,
@@ -34,8 +35,8 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 app = FastAPI(
     title="Veredito — Motor de Decisão Imobiliária",
-    version="2.1.0",
-    description="Cérebro analítico, financeiro, extração por URL/texto/CEP, 144 bairros auditados, BCB SGS ao vivo, histórico de preços e links Open Graph.",
+    version="2.2.0",
+    description="Conselho de 6 agentes especialistas com bases de conhecimento dedicadas, extração por URL/texto/CEP, 144 bairros auditados, BCB SGS ao vivo e links Open Graph.",
 )
 
 app.add_middleware(
@@ -58,6 +59,13 @@ class AnalyzeTextRequest(BaseModel):
     text: str = Field(..., min_length=10, description="Texto colado da página do anúncio (Ctrl+A -> Ctrl+C)")
     url: str = Field(default="", description="URL opcional do anúncio")
     goal: str = Field(default="moradia", description="moradia | investimento")
+
+
+class AgentCouncilRequest(BaseModel):
+    property: dict[str, Any] = Field(..., description="Objeto do imóvel extraído ou editado")
+    goal: str = Field(default="moradia", description="moradia | investimento")
+    buyerBudget: dict[str, Any] | None = Field(default=None)
+    macro: dict[str, Any] | None = Field(default=None)
 
 
 @app.get("/health")
@@ -91,6 +99,25 @@ async def get_price_history(url: str = Query(..., min_length=4)) -> dict[str, An
     return {"ok": True, **history}
 
 
+@app.get("/api/agents/roster")
+async def get_agents_roster() -> dict[str, Any]:
+    """Return the 6 Veredito specialist agents, their mascots, weights, and knowledge bases."""
+    return get_agent_roster_payload()
+
+
+@app.post("/api/agents/analyze")
+async def analyze_with_agents(req: AgentCouncilRequest) -> dict[str, Any]:
+    """Run all 6 specialist agents against their knowledge bases and synthesize the final verdict."""
+    macro = req.macro or await fetch_live_macro(db=db, force_refresh=False)
+    council = run_agent_council(
+        req.property,
+        goal=req.goal,
+        buyer_budget=req.buyerBudget,
+        macro=macro,
+    )
+    return {"ok": True, "council": council}
+
+
 @app.post("/api/analyze-url")
 async def analyze_url(req: AnalyzeUrlRequest) -> dict[str, Any]:
     raw_url = req.url.strip()
@@ -105,7 +132,8 @@ async def analyze_url(req: AnalyzeUrlRequest) -> dict[str, Any]:
         db.record_price_snapshot(cleaned, float(cached.get("preco") or 0), float(cached.get("qa", {}).get("condMes") or 0))
         price_history = db.get_price_history(cleaned)
         cached_with_hist = {**cached, "qa": {**cached.get("qa", {}), "priceHistory": price_history}}
-        return {"ok": True, "cached": True, "property": cached_with_hist, "priceHistory": price_history}
+        council = run_agent_council(cached_with_hist, goal=goal)
+        return {"ok": True, "cached": True, "property": cached_with_hist, "priceHistory": price_history, "agentCouncil": council}
 
     prop = await analyze_url_live(raw_url, enrich_osm=True)
     db.set_cached(cleaned, prop)
@@ -113,7 +141,8 @@ async def analyze_url(req: AnalyzeUrlRequest) -> dict[str, Any]:
     db.record_price_snapshot(cleaned, float(prop.get("preco") or 0), float(prop.get("qa", {}).get("condMes") or 0))
     price_history = db.get_price_history(cleaned)
     prop["qa"]["priceHistory"] = price_history
-    return {"ok": True, "cached": False, "property": prop, "priceHistory": price_history}
+    council = run_agent_council(prop, goal=goal)
+    return {"ok": True, "cached": False, "property": prop, "priceHistory": price_history, "agentCouncil": council}
 
 
 @app.post("/api/analyze-text")
@@ -133,7 +162,8 @@ async def analyze_text(req: AnalyzeTextRequest) -> dict[str, Any]:
         db.record_price_snapshot(cleaned, float(prop.get("preco") or 0), float(prop.get("qa", {}).get("condMes") or 0))
         price_history = db.get_price_history(cleaned)
         prop["qa"]["priceHistory"] = price_history
-    return {"ok": True, "property": prop, "priceHistory": price_history}
+    council = run_agent_council(prop, goal=goal)
+    return {"ok": True, "property": prop, "priceHistory": price_history, "agentCouncil": council}
 
 
 @app.get("/api/cep/{cep}")
