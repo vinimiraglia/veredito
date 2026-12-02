@@ -204,8 +204,14 @@ def test_analyze_text_cep_neighborhoods_and_whatsapp_og(tmp_path):
     assert og_html.status_code == 200
     assert 'property="og:title"' in og_html.text
     assert 'property="og:description"' in og_html.text
-    assert f'/api/og-card/{token}.svg' in og_html.text
+    assert f'/api/og-card/{token}.png' in og_html.text
+    assert 'property="og:image:type" content="image/png"' in og_html.text
     assert f'window.__VEREDITO_SHARED_TOKEN__ = "{token}"' in og_html.text
+
+    png_res = client.get(f"/api/og-card/{token}.png")
+    assert png_res.status_code == 200
+    assert "image/png" in png_res.headers["content-type"]
+    assert png_res.content[:8] == b"\x89PNG\r\n\x1a\n"
 
     svg_res = client.get(f"/api/og-card/{token}.svg")
     assert svg_res.status_code == 200
@@ -267,3 +273,57 @@ def test_pdf_photo_auditor_and_itbi_csv_heatmap(tmp_path):
     assert hm_body["ok"] is True
     assert hm_body["csvImportedCount"] == 2
     assert hm_body["streets"][0]["source"] == "itbi_csv_prefeitura"
+
+
+def test_png_og_dimensions_executive_pdf_dossier_and_postgres_helpers(tmp_path):
+    import io
+    from PIL import Image
+    from pypdf import PdfReader
+    from backend.db import _normalize_pg_url
+    from backend.share_og import render_og_png_card, summarize_shared_property
+
+    server.db = VereditoDB(tmp_path / "v4_test.db")
+    client = TestClient(server.app)
+
+    # Verify health exposes db_backend
+    h = client.get("/api/health").json()
+    assert h["db_backend"] == "sqlite"
+    assert _normalize_pg_url("postgres://user:pass@host:5432/db") == "postgresql://user:pass@host:5432/db"
+
+    # Verify PNG OG card is exact 1200x630
+    import base64
+    import json
+    tok = base64.urlsafe_b64encode(json.dumps({"n": "Apto Pinheiros", "s": "pinheiros-sp", "p": 1185000, "m": 64}).encode()).decode().rstrip("=")
+    png_bytes = render_og_png_card(summarize_shared_property(tok))
+    im = Image.open(io.BytesIO(png_bytes))
+    assert im.size == (1200, 630)
+
+    # Verify Executive PDF Dossier generation and readability
+    sample_eval = {
+        "goal": "moradia",
+        "property": {"nome": "Apartamento 2Q · Rua Mourato Coelho", "bairro": "Pinheiros", "cidade": "São Paulo", "slug": "pinheiros-sp", "preco": 1185000, "m2Min": 64, "pm2": 18516, "vagas": 1, "ent": "Pronto"},
+        "valuation": {"fairMin": 960000, "fairMid": 1044000, "fairMax": 1128000},
+        "cash": {"entradaPct": 20, "entradaBruta": 237000, "entradaLiquida": 237000, "fgtsAplicado": 0, "itbiRate": 0.03, "itbiTotal": 35550, "cartorioRegistro": 15998, "taxaBancaria": 3200, "cartorioTotal": 54748, "totalCaixaHoje": 334000},
+        "financing": {"sacPrim": 8600, "priceParc": 8150, "economiaSac": 240000},
+        "rental": {"condMes": 1120, "iptuMes": 340, "custoFixoMes": 1460, "yieldLiqAa": 4.2},
+        "reforma": {"reformaTotal": 42000, "items": [{"label": "Pintura", "active": True}]},
+        "negotiation": {"openDiscPct": 14, "openOffer": 1019000, "anchorDiscPct": 11, "anchorOffer": 1055000, "maxDiscPct": 5, "maxOffer": 1126000},
+        "scores": {"finalScore": 7.8},
+        "verdict": {"tier": "negotiate", "headline": "Vale comprar — mas não por este preço", "action": "Negocie próximo a R$ 1.055.000."},
+        "confidence": {"pct": 100, "realCount": 6},
+        "affordability": {"active": True, "headline": "Cabe com folga", "personalMaxPrice": 1100000, "comprometimentoPct": 24.5, "folgaCaixa": 45000},
+        "criteria": [{"title": "Preço & Valor Justo", "score": 6.8, "summary": "Acima da faixa justa"}],
+        "signals": [{"type": "warn", "tag": "Acima da média", "detail": "+12.9% vs bairro"}],
+        "comparables": [{"endereco": "Rua Artur de Azevedo", "area": 66, "preco": 1050000, "pm2": 15909, "vsPropPct": -14.1, "status": "Escritura ITBI"}],
+        "checklist": [{"cat": "Jurídico", "label": "Conferir matrícula atualizada"}],
+        "visitNotes": "Sol da manhã na sala.",
+    }
+    pdf_res = client.post("/api/dossier-pdf", json=sample_eval)
+    assert pdf_res.status_code == 200
+    assert "application/pdf" in pdf_res.headers["content-type"]
+    assert pdf_res.content[:5] == b"%PDF-"
+    reader = PdfReader(io.BytesIO(pdf_res.content))
+    extracted = "\n".join(p.extract_text() or "" for p in reader.pages)
+    assert "VEREDITO" in extracted
+    assert "Pinheiros" in extracted
+    assert "1.055.000" in extracted

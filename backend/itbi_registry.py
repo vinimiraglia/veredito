@@ -50,9 +50,15 @@ def _parse_num(raw: Any) -> float | None:
         return None
 
 
-def import_itbi_csv_bytes(raw_bytes: bytes, db_path: Path = DEFAULT_ITBI_DB, default_city: str = "São Paulo") -> dict[str, Any]:
-    """Import official municipal ITBI CSV (Prefeitura de SP or standard BR layout) into SQLite."""
-    ensure_itbi_table(db_path)
+def import_itbi_csv_bytes(
+    raw_bytes: bytes,
+    db_path: Path = DEFAULT_ITBI_DB,
+    default_city: str = "São Paulo",
+    db: Any = None,
+) -> dict[str, Any]:
+    """Import official municipal ITBI CSV (Prefeitura de SP or standard BR layout) into SQLite or PostgreSQL."""
+    if db is None:
+        ensure_itbi_table(db_path)
     text = ""
     for enc in ("utf-8-sig", "utf-8", "latin-1"):
         try:
@@ -129,14 +135,17 @@ def import_itbi_csv_bytes(raw_bytes: bytes, db_path: Path = DEFAULT_ITBI_DB, def
     if not rows_to_insert:
         return {"ok": False, "imported": 0, "error": "Nenhuma escritura válida encontrada no CSV."}
 
-    with sqlite3.connect(db_path) as conn:
-        conn.executemany(
-            """
-            INSERT INTO itbi_transactions (slug, bairro, cidade, street, area_m2, deed_value, deed_pm2, tx_date, source)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            rows_to_insert,
-        )
+    if db is not None:
+        db.insert_itbi_transactions(rows_to_insert)
+    else:
+        with sqlite3.connect(db_path) as conn:
+            conn.executemany(
+                """
+                INSERT INTO itbi_transactions (slug, bairro, cidade, street, area_m2, deed_value, deed_pm2, tx_date, source)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows_to_insert,
+            )
 
     return {
         "ok": True,
@@ -155,28 +164,30 @@ def _classify_heat(ratio: float) -> str:
     return "premium"
 
 
-def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB) -> dict[str, Any]:
+def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any = None) -> dict[str, Any]:
     """Return street-level ITBI heatmap and recent deed transactions for a neighborhood."""
-    ensure_itbi_table(db_path)
     nb = ALL_BENCHMARKS_BY_SLUG.get(slug) or POLE_BY_SLUG["sao-paulo-sp"]
     base_ask = int(nb["pm2"])
     base_itbi = int(round(base_ask * 0.885))
 
-    # Load imported real CSV transactions from SQLite if present
-    csv_rows: list[dict[str, Any]] = []
-    with sqlite3.connect(db_path) as conn:
-        conn.row_factory = sqlite3.Row
-        cur = conn.execute(
-            """
-            SELECT street, area_m2, deed_value, deed_pm2, tx_date, source
-            FROM itbi_transactions
-            WHERE slug = ?
-            ORDER BY id DESC
-            LIMIT 80
-            """,
-            (nb["slug"],),
-        )
-        csv_rows = [dict(r) for r in cur.fetchall()]
+    # Load imported real CSV transactions from PostgreSQL/SQLite if present
+    if db is not None:
+        csv_rows = db.list_itbi_transactions(nb["slug"], limit=80)
+    else:
+        ensure_itbi_table(db_path)
+        with sqlite3.connect(db_path) as conn:
+            conn.row_factory = sqlite3.Row
+            cur = conn.execute(
+                """
+                SELECT street, area_m2, deed_value, deed_pm2, tx_date, source
+                FROM itbi_transactions
+                WHERE slug = ?
+                ORDER BY id DESC
+                LIMIT 80
+                """,
+                (nb["slug"],),
+            )
+            csv_rows = [dict(r) for r in cur.fetchall()]
 
     base_streets = list(nb.get("streets") or [])
     if len(base_streets) < 4:

@@ -23,10 +23,11 @@ from .benchmarks import (
 )
 from .db import VereditoDB
 from .doc_audit import audit_document_async, audit_photos_async, extract_text_from_pdf_bytes
+from .dossier_pdf import build_dossier_pdf
 from .extractor import analyze_url_live, clean_url, parse_pasted_listing_text
 from .itbi_registry import get_itbi_street_heatmap, import_itbi_csv_bytes
 from .osm import fetch_osm_pois
-from .share_og import render_og_svg_card, summarize_shared_property
+from .share_og import render_og_png_card, render_og_svg_card, summarize_shared_property
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
@@ -225,7 +226,7 @@ async def get_itbi_status() -> dict[str, Any]:
 
 @app.get("/api/itbi/heatmap")
 async def get_itbi_heatmap(slug: str = Query(default="sao-paulo-sp")) -> dict[str, Any]:
-    data = get_itbi_street_heatmap(slug, db_path=db.db_path)
+    data = get_itbi_street_heatmap(slug, db=db)
     return {"ok": True, **data}
 
 
@@ -234,7 +235,7 @@ async def import_itbi_csv(file: UploadFile = File(...), defaultCity: str = Form(
     raw = await file.read()
     if len(raw) > 15 * 1024 * 1024:
         raise HTTPException(status_code=413, detail="Arquivo CSV excede o limite de 15 MB.")
-    res = import_itbi_csv_bytes(raw, db_path=db.db_path, default_city=defaultCity)
+    res = import_itbi_csv_bytes(raw, default_city=defaultCity, db=db)
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("error", "Falha ao importar CSV ITBI."))
     return res
@@ -275,6 +276,21 @@ async def audit_photos(req: AuditPhotosRequest) -> dict[str, Any]:
     return {"ok": True, "visualAudit": audit}
 
 
+@app.post("/api/dossier-pdf")
+async def generate_dossier_pdf(payload: dict[str, Any]) -> Response:
+    """Generate a downloadable executive A4 PDF dossier for property visits or negotiation."""
+    if not isinstance(payload, dict) or not payload.get("property"):
+        raise HTTPException(status_code=400, detail="Payload da avaliação inválido para gerar dossiê PDF.")
+    pdf_bytes = build_dossier_pdf(payload)
+    raw_slug = str(payload.get("property", {}).get("slug") or "imovel")
+    safe_slug = re.sub(r"[^a-z0-9-]+", "-", raw_slug.lower()).strip("-") or "imovel"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="veredito-dossie-{safe_slug}.pdf"'},
+    )
+
+
 @app.get("/api/insights-data")
 async def get_insights_data() -> dict[str, Any]:
     return {
@@ -283,6 +299,15 @@ async def get_insights_data() -> dict[str, Any]:
         "poles": REGIONAL_POLES,
         "neighborhoodsCount": len(GRANULAR_NEIGHBORHOODS),
     }
+
+
+@app.get("/api/og-card/{token}.png")
+async def get_og_card_png(token: str) -> Response:
+    summary = summarize_shared_property(token)
+    if not summary:
+        raise HTTPException(status_code=404, detail="Token de compartilhamento inválido.")
+    png_bytes = render_og_png_card(summary)
+    return Response(content=png_bytes, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/api/og-card/{token}.svg")
@@ -296,7 +321,7 @@ async def get_og_card_svg(token: str) -> Response:
 
 @app.get("/s/{token}")
 async def serve_shared_analysis(token: str, request: Request) -> HTMLResponse:
-    """Serve SPA with dynamic Open Graph meta tags for rich WhatsApp/Telegram/iMessage previews."""
+    """Serve SPA with dynamic Open Graph meta tags (real 1200x630 PNG) for rich WhatsApp/Telegram/iMessage previews."""
     index_path = FRONTEND_DIR / "index.html"
     if not index_path.exists():
         raise HTTPException(status_code=404, detail="Frontend não encontrado.")
@@ -307,7 +332,7 @@ async def serve_shared_analysis(token: str, request: Request) -> HTMLResponse:
 
     origin = str(request.base_url).rstrip("/")
     share_url = f"{origin}/s/{token}"
-    og_image = f"{origin}/api/og-card/{token}.svg"
+    og_image = f"{origin}/api/og-card/{token}.png"
     safe_title = html.escape(summary["ogTitle"])
     safe_desc = html.escape(summary["ogDescription"])
     safe_token = html.escape(token)
@@ -319,6 +344,7 @@ async def serve_shared_analysis(token: str, request: Request) -> HTMLResponse:
   <meta property="og:description" content="{safe_desc}" />
   <meta property="og:url" content="{html.escape(share_url)}" />
   <meta property="og:image" content="{html.escape(og_image)}" />
+  <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />

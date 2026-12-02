@@ -374,7 +374,49 @@ function bindGlobalEvents() {
     );
   });
 
-  document.getElementById('btn-print-dossier')?.addEventListener('click', () => window.print());
+  document.getElementById('btn-print-dossier')?.addEventListener('click', downloadExecutiveDossierPdf);
+}
+
+async function downloadExecutiveDossierPdf() {
+  const ev = state.currentEval;
+  if (!ev) return;
+  const key = propertyStorageKey(ev.property);
+  const savedNotes = loadJSON(STORAGE_KEYS.notes, {})[key] || '';
+  const checklist = buildVisitChecklist(ev);
+  const btn = document.getElementById('btn-print-dossier');
+  const prevTxt = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = 'Gerando PDF...'; }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const resp = await fetch('/api/dossier-pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...ev, checklist, visitNotes: savedNotes }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (resp.ok && (resp.headers.get('content-type') || '').includes('application/pdf')) {
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `veredito-dossie-${ev.property.slug || 'imovel'}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast('Dossiê Executivo PDF baixado!');
+      return;
+    }
+  } catch {
+    // Offline static preview fallback below
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevTxt || 'Baixar Dossiê PDF'; }
+  }
+
+  window.print();
 }
 
 function focusUrlSearch() {
@@ -1662,7 +1704,7 @@ function renderTabVisita(ev) {
             <span class="eyebrow-tag">Anotações de campo</span>
             <h3 class="card-h3" style="margin-top:8px;">Observações para o <span class="accent-word">dossiê</span></h3>
           </div>
-          <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-print-from-visit">Imprimir dossiê</button>
+          <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-print-from-visit">Baixar Dossiê PDF</button>
         </div>
         <textarea id="visit-notes" class="whatsapp-textarea" style="min-height:150px;" placeholder="Sol da manhã, ruído na rua, portaria, abertura do proprietário...">${escapeHtml(savedNotes)}</textarea>
       </article>
@@ -2010,7 +2052,7 @@ function bindDynamicTabEvents() {
     saveJSON(STORAGE_KEYS.notes, all);
   });
 
-  document.getElementById('btn-print-from-visit')?.addEventListener('click', () => window.print());
+  document.getElementById('btn-print-from-visit')?.addEventListener('click', downloadExecutiveDossierPdf);
 }
 
 function escapeHtml(str = '') {

@@ -19,8 +19,12 @@ Cole o link de um anúncio imobiliário (`QuintoAndar`, `ZAP`, `VivaReal`, `OLX`
    - Calcula `%` real da renda comprometida (`Parcela + Condomínio + IPTU`, sinalizando acima de `30%`), folga/déficit de caixa e o **Preço Máximo Pessoal**, aplicando direto na aba **Proposta**.
 4. **Mini-Mapa do Entorno (500m / 800m):**
    - Visualização interativa em glass claro consumindo `GET /api/osm-pois` com filtros por categoria (`Transporte`, `Mercado`, `Parque`, `Saúde`, `Escola`) e indicação de zona de atenção hídrica.
-5. **Link Compartilhável com Preview WhatsApp (Open Graph):**
-   - Rota `GET /s/{token}` injeta `og:title`, `og:description` e `og:image` (`/api/og-card/{token}.svg`) dinamicamente e abre a análise completa na SPA.
+5. **Link Compartilhável com Preview Real PNG no WhatsApp (Open Graph):**
+   - Rota `GET /s/{token}` injeta `og:title`, `og:description` e `og:image` apontando para `/api/og-card/{token}.png` (`1200×630` PNG gerado via Pillow, 100% compatível com WhatsApp, Telegram e iMessage) e abre a análise completa na SPA.
+6. **Dossiê PDF Executivo + Persistência PostgreSQL / Supabase:**
+   - Rota `POST /api/dossier-pdf` gera um PDF executivo A4 pronto para levar na visita ou embasar a proposta.
+   - Defina `DATABASE_URL` (PostgreSQL / Supabase) no Render ou Railway para persistir histórico, cache e escrituras ITBI importadas entre deploys (sem `DATABASE_URL`, usa SQLite local automaticamente).
+   - Opcionalmente defina `GEMINI_API_KEY` para ativar leitura multimodal com Gemini 2.5 Flash nos PDFs e fotos.
 
 ## Rodar localmente
 ```bash
@@ -32,15 +36,15 @@ uvicorn backend.server:app --reload --port 8000
 
 ## Testes automatizados
 ```bash
-# Motor matemático, bairros, CEP, texto/fotos e termômetro de bolso (Node.js)
+# Motor matemático, bairros, CEP, texto/fotos, PDF, ITBI e termômetro de bolso (Node.js)
 node --test tests/engine.test.mjs
 
-# API FastAPI, cache SQLite, CEP, extração de texto e Open Graph (pytest)
+# API FastAPI, cache, PostgreSQL/SQLite, CEP, PDF, fotos, Dossiê PDF e PNG Open Graph (pytest)
 .venv/bin/python -m pytest -v tests/test_backend.py
 ```
 
 ## Deploy 1-clique em Produção
-- **Render:** conecte este repositório no [Render](https://render.com) — o arquivo [`render.yaml`](render.yaml) configura automaticamente o build Docker e health check `/api/health`.
+- **Render:** conecte este repositório no [Render](https://render.com) — o arquivo [`render.yaml`](render.yaml) configura automaticamente o build Docker, health check `/api/health` e variáveis opcionais (`DATABASE_URL`, `GEMINI_API_KEY`).
 - **Railway:** conecte este repositório no [Railway](https://railway.app) — o arquivo [`railway.json`](railway.json) sobe o container automaticamente.
 - **Docker:**
   ```bash
