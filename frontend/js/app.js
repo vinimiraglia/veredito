@@ -1,0 +1,1758 @@
+/**
+ * Veredito — Controlador Principal (Magie Editorial Card System + Ark Core Engine)
+ */
+
+import {
+  REGIONAL_POLES,
+  GRANULAR_NEIGHBORHOODS,
+  CATALOG_PROPERTIES,
+  cleanCep,
+  formatCep,
+  resolveCepOffline,
+  resolveItbiRate,
+} from './engine/benchmarks.js';
+import {
+  evaluateProperty,
+  simulateNegotiationOffer,
+  compareEvaluations,
+  buildVisitChecklist,
+  formatBRL,
+} from './engine/valuation.js';
+import {
+  matchCatalogOrHistory,
+  resolveUrlOffline,
+  detectPortal,
+  encodeShareState,
+  decodeShareState,
+} from './engine/urlParser.js';
+import { parseListingText } from './engine/textExtractor.js';
+import { TelemetryGlobe } from './components/globe.js';
+import {
+  renderFairPriceGauge,
+  renderCashBreakdownBar,
+  renderBuyVsRentChart,
+  renderMarketBreakdownBar,
+} from './components/charts.js';
+import { renderNeighborhoodMiniMap } from './components/minimap.js';
+
+const STORAGE_KEYS = {
+  history: 'veredito_history_v1',
+  edits: 'veredito_edits_v1',
+  checklist: 'veredito_checklist_v1',
+  notes: 'veredito_notes_v1',
+  budget: 'veredito_budget_v1',
+};
+
+const state = {
+  view: 'home',
+  goal: 'moradia',
+  activeTab: 'resumo',
+  selectedPoleSlug: null,
+  avgSalePm2: 10678,
+  currentProperty: null,
+  currentEval: null,
+  finOptions: {
+    entradaPct: 20,
+    fgts: 0,
+    jurosAa: 10.5,
+    anos: 30,
+    sistema: 'sac',
+    activeReformaIds: null,
+  },
+  buyerBudget: {
+    rendaFamiliarMes: 0,
+    caixaDisponivel: 0,
+    limiteRendaPct: 30,
+  },
+  minimapFilter: 'todos',
+  pasteVisualTags: new Set(),
+  pastePhotos: [],
+  offerDiscountPct: null,
+  compareList: [],
+  history: [],
+  globe: null,
+  toastTimer: null,
+};
+
+function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore
+  }
+}
+
+function propertyStorageKey(prop) {
+  return prop?.qa?.id || prop?.url || `${prop?.slug}-${prop?.preco}-${prop?.m2Min}`;
+}
+
+function showToast(message) {
+  const el = document.getElementById('app-toast');
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+function init() {
+  state.history = loadJSON(STORAGE_KEYS.history, []);
+  const savedBudget = loadJSON(STORAGE_KEYS.budget, null);
+  if (savedBudget) state.buyerBudget = { ...state.buyerBudget, ...savedBudget };
+  state.avgSalePm2 = Math.round(REGIONAL_POLES.reduce((s, p) => s + p.pm2, 0) / REGIONAL_POLES.length);
+  updateHeroCounter(null);
+  updateSpotlight(REGIONAL_POLES[1]);
+
+  const breakdownEl = document.getElementById('home-market-breakdown');
+  if (breakdownEl) breakdownEl.innerHTML = renderMarketBreakdownBar(REGIONAL_POLES);
+
+  const globeCanvas = document.getElementById('telemetry-globe');
+  if (globeCanvas) {
+    state.globe = new TelemetryGlobe(globeCanvas, REGIONAL_POLES, {
+      onHoverPole: handleGlobeHover,
+      onSelectPole: handleGlobeSelect,
+    });
+  }
+
+  bindGlobalEvents();
+  renderCatalogFilters();
+  renderCatalogGrid();
+  renderHistoryStrip();
+  syncBackendHistory();
+
+  // Hydrate shared link either from /s/{token} server injection or #veredito= hash
+  const sharedToken = window.__VEREDITO_SHARED_TOKEN__ || window.location.hash;
+  if (sharedToken) {
+    const decoded = decodeShareState(sharedToken);
+    if (decoded) {
+      state.goal = decoded.goal;
+      syncGoalButtons();
+      openProperty(decoded.property, { offerDisc: decoded.offerDisc, skipHistory: true });
+    }
+  }
+}
+
+function updateHeroCounter(pole) {
+  const lbl = document.getElementById('hero-counter-label');
+  const val = document.getElementById('stat-avg-sale');
+  const sub = document.getElementById('hero-counter-sub');
+  if (!val) return;
+  if (pole) {
+    if (lbl) lbl.textContent = `${pole.name} · ${pole.cidade}/${pole.uf}`;
+    val.innerHTML = `${formatBRL(pole.pm2)}<span class="stat-unit">/m²</span>`;
+    if (sub) sub.textContent = `Aluguel ${formatBRL(pole.alug)}/m² · ITBI ${(pole.itbiRate * 100).toFixed(1).replace('.', ',')}% · Score urbano ${pole.score}/100`;
+  } else {
+    if (lbl) lbl.textContent = `Média nacional auditada · ${GRANULAR_NEIGHBORHOODS.length} bairros · ${REGIONAL_POLES.length} polos BR`;
+    val.innerHTML = `${formatBRL(state.avgSalePm2)}<span class="stat-unit">/m²</span>`;
+    if (sub) sub.textContent = 'Passe o cursor ou clique nos polos no mapa para filtrar os benchmarks';
+  }
+}
+
+function updateSpotlight(pole) {
+  if (!pole) return;
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  setText('spotlight-kicker', state.selectedPoleSlug ? 'Polo filtrado no mapa' : 'Polo em destaque');
+  setText('spotlight-city-name', `${pole.name}, ${pole.cidade}`);
+  setText('spotlight-city-sub', `${pole.macro} · Zoneamento ${pole.luos} · ITBI ${(pole.itbiRate * 100).toFixed(1).replace('.', ',')}%`);
+  setText('spotlight-pm2', `${formatBRL(pole.pm2)}/m²`);
+  setText('spotlight-alug', `R$ ${pole.alug.toFixed(1).replace('.', ',')}/m²`);
+  setText('spotlight-score', `${pole.score} / 100`);
+  setText('spotlight-anchor', `${pole.st} (${pole.st_m}m)`);
+  const clearBtn = document.getElementById('pole-clear-btn');
+  if (clearBtn) clearBtn.hidden = !state.selectedPoleSlug;
+}
+
+async function syncBackendHistory() {
+  try {
+    const resp = await fetch('/api/history?limit=12');
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.ok && Array.isArray(data.items) && data.items.length > 0) {
+      const merged = [...state.history];
+      for (const item of data.items) {
+        if (item.property && !merged.some((h) => h.url === item.property.url)) merged.push(item.property);
+      }
+      state.history = merged.slice(0, 15);
+      saveJSON(STORAGE_KEYS.history, state.history);
+      renderHistoryStrip();
+    }
+  } catch {
+    // offline fallback
+  }
+}
+
+function syncHeaderTheme() {
+  const hdr = document.getElementById('site-header');
+  if (!hdr) return;
+  hdr.classList.toggle('is-scrolled', state.view === 'result' || window.scrollY > 24);
+}
+
+function bindGlobalEvents() {
+  window.addEventListener('scroll', syncHeaderTheme, { passive: true });
+
+  document.getElementById('brand-home-btn')?.addEventListener('click', () => {
+    switchView('home');
+    history.replaceState(null, '', window.location.pathname);
+  });
+
+  document.querySelectorAll('.quick-chip[data-sample-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.getAttribute('data-sample-idx'));
+      if (CATALOG_PROPERTIES[idx]) openProperty(CATALOG_PROPERTIES[idx]);
+    });
+  });
+
+  document.querySelectorAll('[data-goal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextGoal = btn.getAttribute('data-goal');
+      if (!nextGoal) return;
+      state.goal = nextGoal;
+      syncGoalButtons();
+      if (state.view === 'home') renderCatalogGrid();
+      else if (state.currentProperty) recomputeAndRenderResult();
+    });
+  });
+
+  document.getElementById('header-search-trigger')?.addEventListener('click', focusUrlSearch);
+
+  window.addEventListener('keydown', (e) => {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (e.key === '/' && !['input', 'textarea', 'select'].includes(tag)) {
+      e.preventDefault();
+      focusUrlSearch();
+    } else if (e.key === 'Escape') {
+      const quickDrawer = document.getElementById('quick-url-drawer');
+      if (quickDrawer && !quickDrawer.hidden) quickDrawer.hidden = true;
+      const pasteModal = document.getElementById('paste-modal');
+      if (pasteModal && !pasteModal.hidden) pasteModal.hidden = true;
+    }
+  });
+
+  const homeInput = document.getElementById('home-url-input');
+  const portalPill = document.getElementById('portal-detect-pill');
+  homeInput?.addEventListener('input', () => {
+    const val = homeInput.value.trim();
+    const cepDigits = cleanCep(val);
+    if (cepDigits) {
+      const hit = resolveCepOffline(cepDigits);
+      portalPill.textContent = hit ? `CEP · ${hit.neighborhood.name}` : `CEP ${formatCep(cepDigits)}`;
+      portalPill.hidden = false;
+    } else if (val.length > 6) {
+      portalPill.textContent = detectPortal(val).source;
+      portalPill.hidden = false;
+    } else {
+      portalPill.hidden = true;
+    }
+  });
+
+  document.getElementById('home-url-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const raw = homeInput?.value.trim();
+    if (!raw) return;
+    await analyzeIncomingUrl(raw);
+  });
+
+  document.getElementById('result-url-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('result-url-input');
+    const raw = inp?.value.trim();
+    if (!raw) return;
+    document.getElementById('quick-url-drawer').hidden = true;
+    inp.value = '';
+    await analyzeIncomingUrl(raw);
+  });
+
+  document.getElementById('close-quick-url')?.addEventListener('click', () => {
+    document.getElementById('quick-url-drawer').hidden = true;
+  });
+
+  // Paste Text & Photo Visual Audit Modal triggers
+  document.getElementById('home-open-paste-btn')?.addEventListener('click', () => openPasteModal(false));
+  document.getElementById('btn-open-paste')?.addEventListener('click', () => openPasteModal(true));
+  document.getElementById('close-paste-modal')?.addEventListener('click', closePasteModal);
+  document.getElementById('paste-modal')?.addEventListener('click', (e) => {
+    if (e.target?.id === 'paste-modal') closePasteModal();
+  });
+
+  document.getElementById('paste-fill-example-btn')?.addEventListener('click', () => {
+    const ta = document.getElementById('paste-listing-textarea');
+    if (!ta) return;
+    ta.value = [
+      'Apartamento à venda em Moema, São Paulo - SP · CEP 04077-020',
+      'Alameda dos Nhambiquaras · 11º andar · Sol da manhã · Gás encanado',
+      'Valor de venda: R$ 1.240.000',
+      'Área útil: 82 m² · 2 quartos (1 suíte) · 2 vagas de garagem',
+      'Condomínio: R$ 1.150/mês · IPTU: R$ 3.600/ano',
+      'Imóvel em estado original, sem armários planejados na cozinha e varanda sem vidro.',
+    ].join('\n');
+    updatePasteLivePreview();
+  });
+
+  document.getElementById('paste-listing-textarea')?.addEventListener('input', updatePasteLivePreview);
+  document.getElementById('paste-photo-input')?.addEventListener('change', handlePastePhotoUpload);
+  document.querySelectorAll('#visual-audit-tags [data-vtag]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const tag = chip.getAttribute('data-vtag');
+      if (!tag) return;
+      if (state.pasteVisualTags.has(tag)) state.pasteVisualTags.delete(tag);
+      else state.pasteVisualTags.add(tag);
+      chip.classList.toggle('is-active', state.pasteVisualTags.has(tag));
+      updatePasteLivePreview();
+    });
+  });
+  document.getElementById('apply-paste-extract-btn')?.addEventListener('click', applyPasteExtraction);
+
+  document.getElementById('pole-clear-btn')?.addEventListener('click', () => {
+    state.selectedPoleSlug = null;
+    state.globe?.setSelectedSlug(null);
+    updateHeroCounter(null);
+    updateSpotlight(REGIONAL_POLES[1]);
+    renderCatalogFilters();
+    renderCatalogGrid();
+  });
+
+  document.getElementById('clear-history-btn')?.addEventListener('click', () => {
+    state.history = [];
+    saveJSON(STORAGE_KEYS.history, []);
+    renderHistoryStrip();
+    showToast('Histórico local limpo.');
+  });
+
+  document.querySelectorAll('.tab-pill[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.activeTab = btn.getAttribute('data-tab');
+      syncResultTabs();
+      renderResultBody();
+    });
+  });
+
+  document.getElementById('btn-toggle-edit')?.addEventListener('click', () => {
+    const drawer = document.getElementById('inline-edit-drawer');
+    drawer.hidden = !drawer.hidden;
+    if (!drawer.hidden) populateInlineEditor();
+  });
+  document.getElementById('close-inline-edit')?.addEventListener('click', () => {
+    document.getElementById('inline-edit-drawer').hidden = true;
+  });
+
+  ['edit-preco', 'edit-area', 'edit-cond', 'edit-iptu', 'edit-vagas', 'edit-est'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', handleInlineEditChange);
+    document.getElementById(id)?.addEventListener('change', handleInlineEditChange);
+  });
+  document.getElementById('edit-cep')?.addEventListener('input', handleInlineCepChange);
+
+  document.getElementById('btn-share-link')?.addEventListener('click', () => {
+    if (!state.currentProperty) return;
+    const encoded = encodeShareState(state.currentProperty, state.goal, state.offerDiscountPct);
+    const isHttp = /^https?:$/i.test(window.location.protocol);
+    const shareUrl = isHttp
+      ? `${window.location.origin}/s/${encoded}`
+      : `${window.location.origin}${window.location.pathname}#veredito=${encoded}`;
+    if (!isHttp) history.replaceState(null, '', `#veredito=${encoded}`);
+    navigator.clipboard?.writeText(shareUrl).then(
+      () => showToast(isHttp ? 'Link com preview WhatsApp copiado!' : 'Link da análise copiado!'),
+      () => showToast('Link atualizado na barra do navegador.')
+    );
+  });
+
+  document.getElementById('btn-print-dossier')?.addEventListener('click', () => window.print());
+}
+
+function focusUrlSearch() {
+  if (state.view === 'home') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setTimeout(() => document.getElementById('home-url-input')?.focus(), 180);
+  } else {
+    const drawer = document.getElementById('quick-url-drawer');
+    drawer.hidden = false;
+    document.getElementById('result-url-input')?.focus();
+  }
+}
+
+function syncGoalButtons() {
+  document.querySelectorAll('[data-goal]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.getAttribute('data-goal') === state.goal);
+  });
+}
+
+function syncResultTabs() {
+  document.querySelectorAll('.tab-pill[data-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-tab') === state.activeTab;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+}
+
+function switchView(view) {
+  state.view = view;
+  document.getElementById('view-home').hidden = view !== 'home';
+  document.getElementById('view-result').hidden = view !== 'result';
+  syncHeaderTheme();
+  if (view === 'home') {
+    setTimeout(() => state.globe?.resize(), 60);
+    renderCatalogGrid();
+    renderHistoryStrip();
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function handleGlobeHover(info) {
+  const tt = document.getElementById('globe-tooltip');
+  if (!info || !info.pole) {
+    if (tt) tt.hidden = true;
+    const sel = state.selectedPoleSlug ? REGIONAL_POLES.find((p) => p.slug === state.selectedPoleSlug) : null;
+    updateHeroCounter(sel || null);
+    return;
+  }
+  const p = info.pole;
+  updateHeroCounter(p);
+  if (tt) {
+    tt.innerHTML = `
+      <strong>${p.name} (${p.uf})</strong>
+      <div class="tt-meta">${formatBRL(p.pm2)}/m² · Aluguel ${formatBRL(p.alug)}/m²</div>
+      <div style="font-size:11.5px;opacity:0.7;">ITBI ${(p.itbiRate * 100).toFixed(1).replace('.', ',')}% · Score ${p.score}/100</div>
+    `;
+    tt.style.left = `${Math.min(info.x + 16, window.innerWidth - 230)}px`;
+    tt.style.top = `${Math.max(70, info.y - 26)}px`;
+    tt.hidden = false;
+  }
+}
+
+function handleGlobeSelect(pole) {
+  state.selectedPoleSlug = pole ? pole.slug : null;
+  updateHeroCounter(pole || null);
+  updateSpotlight(pole || REGIONAL_POLES[1]);
+  renderCatalogFilters();
+  renderCatalogGrid();
+}
+
+function renderCatalogFilters() {
+  const wrap = document.getElementById('catalog-filter-pills');
+  if (!wrap) return;
+  const quickCities = [
+    { slug: null, label: 'Todos' },
+    { slug: 'pinheiros-sp', label: 'Pinheiros' },
+    { slug: 'vila-mariana-sp', label: 'Vila Mariana' },
+    { slug: 'santo-andre-sp', label: 'Santo André' },
+    { slug: 'curitiba-pr', label: 'Curitiba' },
+    { slug: 'belo-horizonte-mg', label: 'Belo Horizonte' },
+    { slug: 'florianopolis-sc', label: 'Florianópolis' },
+  ];
+  wrap.innerHTML = quickCities
+    .map((c) => `<button type="button" class="filter-chip ${state.selectedPoleSlug === c.slug ? 'is-active' : ''}" data-filter-slug="${c.slug || ''}">${c.label}</button>`)
+    .join('');
+
+  wrap.querySelectorAll('[data-filter-slug]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const slug = btn.getAttribute('data-filter-slug') || null;
+      state.selectedPoleSlug = slug;
+      state.globe?.setSelectedSlug(slug);
+      const pole = slug ? REGIONAL_POLES.find((p) => p.slug === slug) : null;
+      handleGlobeSelect(pole || null);
+    });
+  });
+}
+
+function renderCatalogGrid() {
+  const grid = document.getElementById('home-catalog-grid');
+  if (!grid) return;
+
+  let list = CATALOG_PROPERTIES;
+  if (state.selectedPoleSlug) {
+    const filtered = CATALOG_PROPERTIES.filter((p) => p.slug === state.selectedPoleSlug);
+    if (filtered.length > 0) list = filtered;
+    else {
+      const pole = REGIONAL_POLES.find((p) => p.slug === state.selectedPoleSlug);
+      if (pole) list = [resolveUrlOffline(`https://www.quintoandar.com.br/imovel/apartamento-2-quartos-${pole.slug}-68m2`)];
+    }
+  }
+
+  const surfaceCycle = ['glass-card', 'glass-volt', 'glass-sky', 'glass-card', 'glass-sand', 'glass-sage'];
+
+  grid.innerHTML = list
+    .map((prop, idx) => {
+      const ev = evaluateProperty(prop, { goal: state.goal });
+      const chipCls = ev.verdict.tier === 'priority' ? 'pill-tag-green' : ev.verdict.tier === 'negotiate' ? 'pill-tag-warn' : 'pill-tag-red';
+      const surface = surfaceCycle[idx % surfaceCycle.length];
+      return `
+        <button type="button" class="magie-card ${surface} card-interactive" data-catalog-idx="${idx}">
+          <div class="card-top-row">
+            <span class="pill-tag">${escapeHtml(prop.qa?.source || prop.const)}</span>
+            <span class="${chipCls}">${escapeHtml(ev.verdict.short)}</span>
+          </div>
+          <div>
+            <h3 class="card-h3" style="font-size:20px;">${escapeHtml(prop.nome)}</h3>
+            <p class="card-desc">${escapeHtml(prop.bairro)} · ${escapeHtml(prop.cidade)} · ${prop.m2Min}m² · ${prop.vagas} vaga${prop.vagas === 1 ? '' : 's'}</p>
+          </div>
+          <div class="cat-nums">
+            <div>
+              <span>Pedido (${ev.property.delta > 0 ? '+' : ''}${ev.property.delta}% vs bairro)</span>
+              <strong>${formatBRL(prop.preco)}</strong>
+            </div>
+            <div>
+              <span>Justo hedônico</span>
+              <strong class="text-primary">${formatBRL(ev.valuation.fairMid)}</strong>
+            </div>
+          </div>
+          <div class="cat-foot">
+            <span>Nota ${state.goal === 'investimento' ? 'Invest.' : 'Moradia'}: <strong style="color:var(--fg)">${ev.scores.finalScore}/10</strong></span>
+            <span style="font-weight:600;color:var(--primary-deep);">Abrir cards →</span>
+          </div>
+        </button>
+      `;
+    })
+    .join('');
+
+  grid.querySelectorAll('[data-catalog-idx]').forEach((card) => {
+    card.addEventListener('click', () => openProperty(list[Number(card.getAttribute('data-catalog-idx'))]));
+  });
+}
+
+function renderHistoryStrip() {
+  const wrap = document.getElementById('home-history-wrap');
+  const listEl = document.getElementById('home-history-list');
+  if (!wrap || !listEl) return;
+  if (!state.history.length) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  listEl.innerHTML = state.history
+    .slice(0, 8)
+    .map((prop, idx) => `
+      <button type="button" class="history-pill" data-hist-idx="${idx}">
+        <span class="pill-tag">${escapeHtml(prop.qa?.source || prop.const)}</span>
+        <strong>${escapeHtml(prop.nome)}</strong>
+        <span class="mono" style="font-size:12px;color:var(--muted-fg);">${formatBRL(prop.preco)}</span>
+      </button>
+    `)
+    .join('');
+
+  listEl.querySelectorAll('[data-hist-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => openProperty(state.history[Number(btn.getAttribute('data-hist-idx'))]));
+  });
+}
+
+async function resolveCepProperty(cepDigits) {
+  let bench = null;
+  let street = '';
+  let formattedCep = formatCep(cepDigits);
+
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 3000);
+    const resp = await fetch(`/api/cep/${cepDigits}`, { signal: controller.signal });
+    clearTimeout(t);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.ok && data.benchmark) {
+        bench = data.benchmark;
+        street = data.logradouro || '';
+        formattedCep = data.cep || formattedCep;
+      }
+    }
+  } catch {
+    // offline fallback below
+  }
+
+  if (!bench) {
+    const local = resolveCepOffline(cepDigits);
+    if (local?.neighborhood) {
+      bench = local.neighborhood;
+      formattedCep = local.cep;
+    }
+  }
+  if (!bench) return null;
+
+  const area = 68;
+  const preco = Math.round((bench.pm2 * area) / 1000) * 1000;
+  const pm2 = Math.round(preco / area);
+  const itbiRate = resolveItbiRate(bench.cidade, bench.slug);
+  return {
+    nome: `Imóvel ${street ? `· ${street}` : `· ${bench.name}`}`,
+    cidade: bench.cidade,
+    bairro: bench.name,
+    slug: bench.slug,
+    cep: formattedCep,
+    end: `${street ? `${street} · ` : ''}${bench.name}, ${bench.cidade}/${bench.uf} · CEP ${formattedCep}`,
+    const: 'Busca por CEP',
+    est: 'pronto',
+    ent: 'Pronto',
+    pad: `${bench.pm2 >= 13000 ? 'Alto padrão' : 'Médio padrão'} · 2q`,
+    preco,
+    m2Min: area,
+    m2Max: area,
+    pm2,
+    alug: bench.alug,
+    vagas: 1,
+    regMed: bench.pm2,
+    itbi: Math.round(bench.pm2 * 0.89),
+    delta: 0,
+    comps: bench.compsCount || 36,
+    near: [[bench.st_m, bench.st, 'transporte']],
+    url: '',
+    qa: {
+      id: `cep-${cepDigits}`,
+      source: `CEP ${formattedCep}`,
+      condMes: Math.round(area * 12),
+      condM2: 12,
+      iptuMes: Math.round(area * 3.5),
+      alugMes: 0,
+      hasGas: true,
+      daysListed: null,
+      itbiRate,
+      walkScore: 0,
+      osmSource: 'regional_gis',
+      osmPois: [{ name: bench.st, cat: 'transporte', distM: bench.st_m, walkMin: Math.max(1, Math.round(bench.st_m / 80)), bearingDeg: 40 }],
+      extractedFields: {
+        preco: 'estimado',
+        area: 'estimado',
+        condominio: 'estimado',
+        iptu: 'estimado',
+        vagas: 'estimado',
+        entorno: 'real',
+      },
+      signals: [],
+      visualAudit: { engine: 'heuristic', suggestedReformaItems: ['pintura', 'box', 'marcenaria'] },
+      _userEdited: false,
+    },
+    _dataOrigin: 'url_estimated',
+  };
+}
+
+async function analyzeIncomingUrl(rawUrl, options = {}) {
+  const trimmed = rawUrl.trim();
+  const cepDigits = cleanCep(trimmed);
+  if (cepDigits && !/https?:\/\/|\./.test(trimmed)) {
+    const cepProp = await resolveCepProperty(cepDigits);
+    if (cepProp) {
+      if (options.addToCompare) { addPropertyToCompare(cepProp); return; }
+      openProperty(cepProp);
+      showToast(`CEP ${formatCep(cepDigits)} resolvido para ${cepProp.bairro} (${cepProp.cidade}/${cepProp.slug.slice(-2).toUpperCase()})! Ajuste o preço/m² ou cole o texto.`);
+      return;
+    }
+  }
+
+  let url = trimmed;
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+
+  const matched = matchCatalogOrHistory(url, state.history);
+  if (matched) {
+    if (options.addToCompare) { addPropertyToCompare(matched); return; }
+    openProperty(matched);
+    showToast('Anúncio encontrado na base auditada.');
+    return;
+  }
+
+  const btn = document.getElementById('home-analyze-btn');
+  const lbl = btn?.querySelector('.btn-label');
+  const prev = lbl?.textContent;
+  if (btn) btn.disabled = true;
+  if (lbl) lbl.textContent = 'Analisando...';
+
+  let resolved = null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const resp = await fetch('/api/analyze-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, goal: state.goal }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.ok && data.property) resolved = data.property;
+    }
+  } catch {
+    // Layer 3 fallback
+  } finally {
+    if (btn) btn.disabled = false;
+    if (lbl && prev) lbl.textContent = prev;
+  }
+
+  if (!resolved) resolved = resolveUrlOffline(url);
+  if (options.addToCompare) { addPropertyToCompare(resolved); return; }
+  openProperty(resolved);
+  showToast(resolved._dataOrigin === 'api_live' ? 'Dados extraídos ao vivo do anúncio!' : 'Análise pronta com benchmark granular — cole o texto (Ctrl+A) se quiser levar a confiança para 100%.');
+}
+
+function openPasteModal(useCurrent = false) {
+  const modal = document.getElementById('paste-modal');
+  if (!modal) return;
+  modal.dataset.mode = useCurrent && state.currentProperty ? 'enrich' : 'new';
+  state.pasteVisualTags = new Set();
+  state.pastePhotos = [];
+  document.querySelectorAll('#visual-audit-tags [data-vtag]').forEach((c) => c.classList.remove('is-active'));
+  const thumbs = document.getElementById('paste-photo-thumbs');
+  if (thumbs) thumbs.innerHTML = '';
+  const preview = document.getElementById('paste-live-preview');
+  if (preview) preview.textContent = '';
+  modal.hidden = false;
+  setTimeout(() => document.getElementById('paste-listing-textarea')?.focus(), 50);
+}
+
+function closePasteModal() {
+  const modal = document.getElementById('paste-modal');
+  if (modal) modal.hidden = true;
+}
+
+function updatePasteLivePreview() {
+  const ta = document.getElementById('paste-listing-textarea');
+  const preview = document.getElementById('paste-live-preview');
+  if (!ta || !preview) return;
+  const txt = ta.value.trim();
+  if (txt.length < 8 && state.pasteVisualTags.size === 0 && state.pastePhotos.length === 0) {
+    preview.textContent = '';
+    return;
+  }
+  const res = parseListingText(txt, null, {
+    tags: Array.from(state.pasteVisualTags),
+    photoCount: state.pastePhotos.length,
+    notes: state.pastePhotos.map((p) => p.note).filter(Boolean),
+  });
+  const s = res.summary;
+  const bits = [];
+  if (s.preco) bits.push(formatBRL(s.preco));
+  if (s.area) bits.push(`${s.area}m²`);
+  if (s.condMes) bits.push(`Cond ${formatBRL(s.condMes)}`);
+  if (s.iptuMes) bits.push(`IPTU ${formatBRL(s.iptuMes)}/mês`);
+  if (s.neighborhood) bits.push(s.neighborhood);
+  if (s.andar) bits.push(s.andar);
+  if (s.faceSolar) bits.push(s.faceSolar);
+  preview.textContent = bits.length ? `Detectado: ${bits.join(' · ')}` : 'Continue colando o texto completo do anúncio...';
+}
+
+function handlePastePhotoUpload(e) {
+  const files = Array.from(e.target.files || []).slice(0, 6);
+  const thumbs = document.getElementById('paste-photo-thumbs');
+  if (!thumbs) return;
+  state.pastePhotos = [];
+  thumbs.innerHTML = '';
+
+  files.forEach((file) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        // Lightweight local Canvas light/warmth audit (100% browser-side)
+        const c = document.createElement('canvas');
+        c.width = 48;
+        c.height = 48;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 48, 48);
+        const data = ctx.getImageData(0, 0, 48, 48).data;
+        let lumSum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          lumSum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        }
+        const avgLum = Math.round(lumSum / (48 * 48));
+        const lightLabel = avgLum >= 145 ? 'Boa iluminação natural' : avgLum >= 105 ? 'Iluminação moderada' : 'Ambiente pouco iluminado';
+        const note = `Foto "${file.name.slice(0, 18)}": ${lightLabel}`;
+        state.pastePhotos.push({ name: file.name, avgLum, note });
+        const chip = document.createElement('div');
+        chip.className = 'photo-thumb-chip';
+        chip.innerHTML = `<img src="${reader.result}" alt="" /><span>${escapeHtml(lightLabel)}</span>`;
+        thumbs.appendChild(chip);
+        updatePasteLivePreview();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function applyPasteExtraction() {
+  const modal = document.getElementById('paste-modal');
+  const ta = document.getElementById('paste-listing-textarea');
+  const rawText = ta?.value.trim() || '';
+  const tags = Array.from(state.pasteVisualTags);
+  if (rawText.length < 6 && tags.length === 0 && state.pastePhotos.length === 0) {
+    showToast('Cole o texto do anúncio ou marque observações das fotos primeiro.');
+    return;
+  }
+
+  const baseProp = modal?.dataset.mode === 'enrich' ? state.currentProperty : null;
+  const { property, summary } = parseListingText(rawText, baseProp, {
+    tags,
+    photoCount: state.pastePhotos.length,
+    notes: state.pastePhotos.map((p) => p.note).filter(Boolean),
+  });
+
+  closePasteModal();
+  if (ta) ta.value = '';
+  state.finOptions.activeReformaIds = property.qa?.visualAudit?.suggestedReformaItems || null;
+  openProperty(property, { preserveReformaIds: true });
+  showToast(`Extração concluída (${summary.extractedCount}/6 campos reais) · ${summary.neighborhood} · Reforma calibrada!`);
+}
+
+async function handleInlineCepChange(e) {
+  const digits = cleanCep(e.target.value);
+  if (!digits || !state.currentProperty) return;
+  const cepProp = await resolveCepProperty(digits);
+  if (!cepProp) return;
+
+  state.currentProperty = {
+    ...state.currentProperty,
+    cep: cepProp.cep,
+    cidade: cepProp.cidade,
+    bairro: cepProp.bairro,
+    slug: cepProp.slug,
+    end: cepProp.end,
+    alug: cepProp.alug,
+    regMed: cepProp.regMed,
+    itbi: cepProp.itbi,
+    comps: cepProp.comps,
+    near: cepProp.near,
+    qa: {
+      ...(state.currentProperty.qa || {}),
+      itbiRate: cepProp.qa.itbiRate,
+      extractedFields: {
+        ...(state.currentProperty.qa?.extractedFields || {}),
+        entorno: 'real',
+      },
+      _userEdited: true,
+    },
+    _dataOrigin: 'user_edited',
+  };
+  recomputeAndRenderResult();
+  hydrateLiveOsmPois(state.currentProperty);
+  showToast(`CEP ${cepProp.cep} aplicado: benchmark atualizado para ${cepProp.bairro} (${formatBRL(cepProp.regMed)}/m²).`);
+}
+
+async function hydrateLiveOsmPois(prop) {
+  if (!prop || prop.qa?.osmSource === 'osm_live') return;
+  const nb = state.currentEval?.neighborhood;
+  if (!nb?.lat || !nb?.lon) return;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const resp = await fetch(
+      `/api/osm-pois?lat=${encodeURIComponent(nb.lat)}&lon=${encodeURIComponent(nb.lon)}&radius=800&slug=${encodeURIComponent(prop.slug)}`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.ok && Array.isArray(data.osmPois) && data.osmPois.length > 0 && state.currentProperty && propertyStorageKey(state.currentProperty) === propertyStorageKey(prop)) {
+      state.currentProperty = {
+        ...state.currentProperty,
+        qa: {
+          ...(state.currentProperty.qa || {}),
+          walkScore: data.walkScore || state.currentProperty.qa?.walkScore || 0,
+          osmSource: data.osmSource || 'regional_gis',
+          osmPois: data.osmPois,
+        },
+      };
+      recomputeAndRenderResult();
+    }
+  } catch {
+    // keep GIS fallback silently
+  }
+}
+
+function applySavedEdits(prop) {
+  const edits = loadJSON(STORAGE_KEYS.edits, {});
+  const saved = edits[propertyStorageKey(prop)];
+  if (!saved) return prop;
+  return {
+    ...prop,
+    preco: saved.preco ?? prop.preco,
+    m2Min: saved.m2Min ?? prop.m2Min,
+    m2Max: saved.m2Min ?? prop.m2Max,
+    vagas: saved.vagas ?? prop.vagas,
+    est: saved.est ?? prop.est,
+    ent: saved.est === 'pronto' ? 'Pronto' : saved.est === 'em_obras' ? 'Em obras' : 'Lançamento',
+    qa: {
+      ...(prop.qa || {}),
+      condMes: saved.condMes ?? prop.qa?.condMes ?? 0,
+      iptuMes: saved.iptuMes ?? prop.qa?.iptuMes ?? 0,
+      extractedFields: {
+        ...(prop.qa?.extractedFields || {}),
+        preco: 'real', area: 'real', vagas: 'real',
+        condominio: saved.condMes > 0 ? 'real' : prop.qa?.extractedFields?.condominio || 'estimado',
+        iptu: saved.iptuMes > 0 ? 'real' : prop.qa?.extractedFields?.iptu || 'estimado',
+      },
+      _userEdited: true,
+    },
+    _dataOrigin: 'user_edited',
+  };
+}
+
+function openProperty(prop, opts = {}) {
+  const enriched = prop._dataOrigin === 'text_extracted' ? structuredClone(prop) : applySavedEdits(structuredClone(prop));
+  state.currentProperty = enriched;
+  if (!opts.preserveReformaIds) state.finOptions.activeReformaIds = null;
+  state.activeTab = 'resumo';
+  state.minimapFilter = 'todos';
+
+  if (!state.compareList.some((c) => propertyStorageKey(c) === propertyStorageKey(enriched))) {
+    state.compareList = [enriched, ...state.compareList].slice(0, 3);
+  }
+  updateCompareBadge();
+
+  if (!opts.skipHistory) {
+    state.history = [enriched, ...state.history.filter((h) => propertyStorageKey(h) !== propertyStorageKey(enriched))].slice(0, 15);
+    saveJSON(STORAGE_KEYS.history, state.history);
+  }
+
+  state.currentEval = evaluateProperty(enriched, {
+    goal: state.goal,
+    ...state.finOptions,
+    buyerBudget: state.buyerBudget,
+  });
+  state.offerDiscountPct = typeof opts.offerDisc === 'number' ? opts.offerDisc : state.currentEval.negotiation.anchorDiscPct;
+
+  document.getElementById('inline-edit-drawer').hidden = true;
+  document.getElementById('quick-url-drawer').hidden = true;
+
+  switchView('result');
+  syncResultTabs();
+  renderResultBody();
+  hydrateLiveOsmPois(enriched);
+}
+
+function recomputeAndRenderResult() {
+  if (!state.currentProperty) return;
+  state.currentEval = evaluateProperty(state.currentProperty, {
+    goal: state.goal,
+    ...state.finOptions,
+    buyerBudget: state.buyerBudget,
+  });
+  const key = propertyStorageKey(state.currentProperty);
+  state.compareList = state.compareList.map((c) => (propertyStorageKey(c) === key ? state.currentProperty : c));
+  renderResultBody();
+}
+
+function populateInlineEditor() {
+  const ev = state.currentEval;
+  if (!ev) return;
+  document.getElementById('edit-preco').value = ev.property.preco;
+  document.getElementById('edit-area').value = ev.property.m2Min;
+  document.getElementById('edit-cond').value = ev.rental.condMes;
+  document.getElementById('edit-iptu').value = ev.rental.iptuMes;
+  document.getElementById('edit-vagas').value = Math.min(3, ev.property.vagas);
+  document.getElementById('edit-est').value = ev.property.est;
+  const cepEl = document.getElementById('edit-cep');
+  if (cepEl) cepEl.value = ev.property.cep || '';
+}
+
+function handleInlineEditChange() {
+  if (!state.currentProperty) return;
+  const preco = Math.max(50000, Number(document.getElementById('edit-preco').value) || state.currentProperty.preco);
+  const area = Math.max(15, Number(document.getElementById('edit-area').value) || state.currentProperty.m2Min);
+  const condMes = Math.max(0, Number(document.getElementById('edit-cond').value) || 0);
+  const iptuMes = Math.max(0, Number(document.getElementById('edit-iptu').value) || 0);
+  const vagas = Number(document.getElementById('edit-vagas').value);
+  const est = document.getElementById('edit-est').value;
+
+  state.currentProperty = {
+    ...state.currentProperty, preco, m2Min: area, m2Max: area, vagas, est,
+    ent: est === 'pronto' ? 'Pronto' : est === 'em_obras' ? 'Em obras' : 'Lançamento',
+    qa: {
+      ...(state.currentProperty.qa || {}), condMes, iptuMes,
+      extractedFields: {
+        ...(state.currentProperty.qa?.extractedFields || {}),
+        preco: 'real', area: 'real', vagas: 'real',
+        condominio: condMes > 0 ? 'real' : 'estimado',
+        iptu: iptuMes > 0 ? 'real' : 'estimado',
+      },
+      _userEdited: true,
+    },
+    _dataOrigin: 'user_edited',
+  };
+
+  const edits = loadJSON(STORAGE_KEYS.edits, {});
+  edits[propertyStorageKey(state.currentProperty)] = { preco, m2Min: area, condMes, iptuMes, vagas, est };
+  saveJSON(STORAGE_KEYS.edits, edits);
+  recomputeAndRenderResult();
+}
+
+function renderResultBody() {
+  const container = document.getElementById('result-content');
+  const ev = state.currentEval;
+  if (!container || !ev) return;
+
+  const heroHtml = renderVerdictHeroCard(ev);
+  let tabHtml = '';
+  if (state.activeTab === 'resumo') tabHtml = renderAnalysisTopicCards(ev);
+  else if (state.activeTab === 'proposta') tabHtml = renderTabProposta(ev);
+  else if (state.activeTab === 'comparar') tabHtml = renderTabComparar();
+  else if (state.activeTab === 'visita') tabHtml = renderTabVisita(ev);
+
+  container.innerHTML = heroHtml + tabHtml;
+  bindDynamicTabEvents();
+}
+
+function renderVerdictHeroCard(ev) {
+  const p = ev.property;
+  const originMap = {
+    catalog: 'Base Auditada',
+    api_live: 'Extração ao Vivo',
+    url_estimated: 'Benchmark + URL',
+    user_edited: 'Editado por Você',
+    text_extracted: 'Texto & Fotos Auditados',
+  };
+  const fieldLabels = { preco: 'Preço', area: 'Área', condominio: 'Condomínio', iptu: 'IPTU', vagas: 'Vagas', entorno: 'Entorno' };
+  const extraBadges = [];
+  if (p.cep) extraBadges.push(`CEP ${p.cep}`);
+  if (p.qa?.andar) extraBadges.push(p.qa.andar);
+  if (p.qa?.faceSolar) extraBadges.push(p.qa.faceSolar);
+  if (p.qa?.visualAudit?.conditionLabel) extraBadges.push(p.qa.visualAudit.conditionLabel);
+
+  return `
+    <article class="verdict-hero-card">
+      <div class="verdict-top-bar">
+        <div class="seal-row">
+          <span class="confidence-pill">✓ Confiança ${ev.confidence.pct}% (${ev.confidence.realCount}/6 reais)</span>
+          <span class="pill-tag">${originMap[p._dataOrigin] || 'Benchmark'}</span>
+          <span class="pill-tag">${escapeHtml(p.qa?.source || p.const)}</span>
+          ${ev.neighborhood?.isGranular ? '<span class="pill-tag" style="color:var(--primary-deep);">Bairro granular</span>' : ''}
+          ${p.url ? `<a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" style="font-size:13px;">Anúncio original ↗</a>` : ''}
+        </div>
+        <span style="font-size:13.5px;color:var(--muted-fg);font-weight:500;">${escapeHtml(p.bairro)} · ${escapeHtml(p.cidade)} · ${p.m2Min}m² · ${p.vagas} vaga${p.vagas === 1 ? '' : 's'} · ${p.ent}</span>
+      </div>
+
+      <div>
+        <h1 class="verdict-h1">
+          ${escapeHtml(p.nome)} — <span class="accent-word">Nota ${ev.scores.finalScore}/10</span>
+        </h1>
+        <p class="verdict-subtitle">
+          Perfil ${ev.goal === 'investimento' ? 'Investimento' : 'Moradia'} · ${escapeHtml(ev.verdict.short)} · Moradia ${ev.scores.scoreMoradia.toFixed(1)} · Investimento ${ev.scores.scoreInvestimento.toFixed(1)}
+        </p>
+      </div>
+
+      ${ev.confidence.pct < 80 ? `
+        <div class="confidence-boost-bar">
+          <div>
+            <strong>Confiança em ${ev.confidence.pct}% (portal bloqueou parte dos dados):</strong>
+            cole o texto da página (<code>Ctrl+A → Ctrl+C</code>) ou fotos para levar a precisão para perto de <strong>100%</strong>.
+          </div>
+          <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-hero-boost-paste">
+            Colar texto / fotos →
+          </button>
+        </div>
+      ` : ''}
+
+      <div class="verdict-callout verdict-callout-${ev.verdict.tier}">
+        <div>
+          <strong>${escapeHtml(ev.verdict.headline)}</strong>
+          <p>${escapeHtml(ev.verdict.action)}</p>
+        </div>
+        <button type="button" class="btn-pill btn-pill-primary" id="hero-go-proposta">
+          Simular oferta de ${formatBRL(ev.negotiation.anchorOffer)} →
+        </button>
+      </div>
+
+      <div class="transparency-row">
+        ${Object.entries(fieldLabels).map(([k, l]) => {
+          const r = ev.confidence.fields[k] === 'real';
+          return `<span class="origin-chip ${r ? 'is-real' : 'is-est'}">${l}: ${r ? 'real' : 'estimado'}</span>`;
+        }).join('')}
+        ${extraBadges.map((b) => `<span class="origin-chip is-real">${escapeHtml(b)}</span>`).join('')}
+      </div>
+    </article>
+  `;
+}
+
+function renderBuyerPocketCard(ev) {
+  const aff = ev.affordability;
+  const barWidth = aff.active && aff.rendaFamiliarMes > 0 ? Math.min(100, Math.round((aff.comprometimentoPct / 50) * 100)) : 0;
+  const limitPos = Math.round((aff.limiteRendaPct / 50) * 100);
+  const fillCls = aff.statusRenda === 'confortavel' ? 'pocket-fill-ok' : aff.statusRenda === 'atencao' ? 'pocket-fill-warn' : 'pocket-fill-danger';
+  const pillCls = aff.tier === 'ok' ? 'pocket-pill-ok' : aff.tier === 'warn' ? 'pocket-pill-warn' : aff.tier === 'danger' ? 'pocket-pill-danger' : '';
+
+  return `
+    <article class="magie-card glass-sand pocket-card">
+      <div class="card-top-row" style="flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg></span>
+          <div>
+            <span class="card-kicker text-primary">Termômetro · Teto Pessoal do Comprador</span>
+            <h2 class="card-h3" style="margin-top:2px;">Cabe no <span class="accent-word">meu bolso?</span></h2>
+          </div>
+        </div>
+        ${aff.active ? `<span class="pill-tag ${pillCls}" style="font-weight:700;">${escapeHtml(aff.headline)}</span>` : '<span class="pill-tag">Opcional · Salvo só no seu navegador</span>'}
+      </div>
+
+      <div class="pocket-grid">
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <p class="card-desc">${escapeHtml(aff.advice)}</p>
+          <div class="pocket-inputs-row">
+            <label class="field-box">
+              <span>Renda familiar mensal (R$)</span>
+              <input type="number" id="pocket-renda" min="0" step="1000" placeholder="Ex: 24000" value="${aff.rendaFamiliarMes || ''}" />
+            </label>
+            <label class="field-box">
+              <span>Caixa disponível hoje (R$)</span>
+              <input type="number" id="pocket-caixa" min="0" step="10000" placeholder="Ex: 320000" value="${aff.caixaDisponivel || ''}" />
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="text-link-btn" id="pocket-preset-btn">Testar com R$ 22k/mês + R$ 260k caixa</button>
+            ${aff.active && aff.personalMaxPrice ? `
+              <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-apply-pocket-offer" style="margin-left:auto;">
+                Aplicar meu teto (${formatBRL(aff.personalMaxPrice)}) na Proposta →
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        <div class="pocket-meter-box">
+          <div class="pocket-bar-wrap">
+            <div class="pocket-bar-track">
+              <div class="pocket-bar-fill ${fillCls}" style="width:${barWidth}%;"></div>
+              <div class="pocket-limit-mark" style="left:${limitPos}%;"><span class="pocket-limit-lbl">Limite ${aff.limiteRendaPct}%</span></div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted-fg);">
+            <span>Comprometimento real (Parcela + Cond. + IPTU)</span>
+            <strong style="color:var(--fg);">${aff.rendaFamiliarMes > 0 ? `${aff.comprometimentoPct}% (${formatBRL(aff.comprometimentoMes)}/mês)` : `${formatBRL(aff.comprometimentoMes)}/mês`}</strong>
+          </div>
+          <div class="topic-metrics-grid">
+            <div class="topic-metric-pill">
+              <span>${aff.caixaDisponivel > 0 ? (aff.folgaCaixa >= 0 ? 'Folga de caixa hoje' : 'Déficit de caixa hoje') : 'Caixa necessário hoje'}</span>
+              <strong style="color:${aff.caixaDisponivel > 0 ? (aff.folgaCaixa >= 0 ? 'var(--primary-deep)' : 'var(--danger)') : 'var(--fg)'};">
+                ${aff.caixaDisponivel > 0 ? `${aff.folgaCaixa >= 0 ? '+' : ''}${formatBRL(aff.folgaCaixa)}` : formatBRL(aff.caixaNecessario)}
+              </strong>
+            </div>
+            <div class="topic-metric-pill">
+              <span>Preço máximo pessoal</span>
+              <strong class="text-primary">${aff.personalMaxPrice !== null ? formatBRL(aff.personalMaxPrice) : 'Informe renda/caixa'}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderAnalysisTopicCards(ev) {
+  const { property: p, valuation: v, cash, financing: fin, rental, reforma, shortStay, walkScore, scores, criteria, signals, comparables } = ev;
+  const critMap = Object.fromEntries(criteria.map((c) => [c.id, c]));
+  const fmtAdj = (val) => `${val > 0 ? '+' : ''}${Math.round(val * 100)}%`;
+  const auditCues = p.qa?.visualAudit?.detectedCues || [];
+
+  return `
+    ${renderBuyerPocketCard(ev)}
+    <div class="topics-grid">
+      <article class="magie-card glass-card">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>
+          <span class="topic-score-badge">${critMap.fin.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 01 · Valuation hedônico &amp; Comparáveis</span>
+          <h2 class="card-h3">Preço &amp; <span class="accent-word">Valor Justo</span></h2>
+          <p class="card-desc">${v.faixaLabel} (${v.diffFairPct > 0 ? '+' : ''}${v.diffFairPct}% vs justo) · ${p.comps || 32} comparáveis auditados em ${escapeHtml(p.bairro)}.</p>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
+          <div>
+            <span style="font-size:12.5px;color:var(--muted-fg);">Pedido (${formatBRL(p.pm2)}/m²)</span>
+            <div class="topic-kpi">${formatBRL(p.preco)}</div>
+          </div>
+          <div style="text-align:right;">
+            <span style="font-size:12.5px;color:var(--primary-deep);font-weight:600;">Justo hedônico</span>
+            <div class="topic-kpi text-primary">${formatBRL(v.fairMid)}</div>
+          </div>
+        </div>
+        ${renderFairPriceGauge(ev)}
+        <div class="topic-metrics-grid">
+          <div class="topic-metric-pill"><span>Ajuste área (${p.m2Min}m²)</span><strong>${fmtAdj(v.fArea)}</strong></div>
+          <div class="topic-metric-pill"><span>Estágio (${p.ent})</span><strong>${fmtAdj(v.fEst)}</strong></div>
+          <div class="topic-metric-pill"><span>Vagas (${p.vagas})</span><strong>${fmtAdj(v.fVagas)}</strong></div>
+          <div class="topic-metric-pill"><span>Referência ITBI</span><strong>${formatBRL(p.itbi)}/m²</strong></div>
+        </div>
+        <div class="comps-box">
+          <div class="comps-head">
+            <span>Comparáveis reais · Micro-região ${escapeHtml(p.bairro)}</span>
+            <span>${(comparables || []).length} amostras</span>
+          </div>
+          <table class="comps-table">
+            <thead>
+              <tr><th>Referência</th><th>Área</th><th>R$/m²</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              ${(comparables || []).slice(0, 4).map((c) => `
+                <tr>
+                  <td><strong>${escapeHtml(c.endereco)}</strong><div style="font-size:11px;color:var(--muted-fg);">${c.distM}m · ${c.vagas}v · ${formatBRL(c.preco)}</div></td>
+                  <td class="mono">${c.area}m²</td>
+                  <td class="mono"><strong>${formatBRL(c.pm2)}</strong><div style="font-size:11px;color:${c.vsPropPct <= 0 ? 'var(--primary-deep)' : 'var(--muted-fg)'};">${c.vsPropPct > 0 ? '+' : ''}${c.vsPropPct}%</div></td>
+                  <td><span class="comp-status-pill ${c.status === 'Anúncio ativo' ? 'comp-status-active' : ''}">${escapeHtml(c.status)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="magie-card glass-volt">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg></span>
+          <span class="pill-tag">ITBI ${(cash.itbiRate * 100).toFixed(1).replace('.', ',')}%</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 02 · Conta real de compra</span>
+          <h2 class="card-h3">Caixa <span class="accent-word">necessário</span> hoje</h2>
+          <div class="topic-kpi text-primary" style="margin-top:8px;">${formatBRL(cash.totalCaixaHoje)}</div>
+          <p class="card-desc">Entrada líquida + ITBI + Cartório (1,35%) + Banco + Reforma.</p>
+        </div>
+        ${renderCashBreakdownBar(cash)}
+        <div class="fin-controls">
+          <label class="fin-mini-field"><span>Entrada (%)</span><input type="number" id="fin-entrada" min="5" max="100" step="5" value="${cash.entradaPct}" /></label>
+          <label class="fin-mini-field"><span>FGTS (R$)</span><input type="number" id="fin-fgts" min="0" step="10000" value="${cash.fgtsAplicado}" /></label>
+          <label class="fin-mini-field"><span>Juros (% a.a.)</span><input type="number" id="fin-juros" min="4" max="22" step="0.5" value="${fin.jurosAa}" /></label>
+          <label class="fin-mini-field"><span>Prazo (anos)</span><input type="number" id="fin-anos" min="5" max="35" step="5" value="${fin.anos}" /></label>
+        </div>
+        <div class="fin-compare-row">
+          <button type="button" class="fin-box ${fin.sistema === 'sac' ? 'is-selected' : ''}" data-sistema="sac">
+            <span>Tabela SAC (1ª parc.)</span>
+            <strong>${formatBRL(fin.sacPrim)}/mês</strong>
+            <span class="text-primary" style="font-weight:600;">Economiza ${formatBRL(fin.economiaSac)}</span>
+          </button>
+          <button type="button" class="fin-box ${fin.sistema === 'price' ? 'is-selected' : ''}" data-sistema="price">
+            <span>Tabela Price (fixa)</span>
+            <strong>${formatBRL(fin.priceParc)}/mês</strong>
+            <span>C/ fixo: ${formatBRL(fin.priceParc + rental.custoFixoMes)}</span>
+          </button>
+        </div>
+      </article>
+
+      <article class="magie-card glass-sage">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m14.7 6.3 1 1-9.4 9.4-3.3.3.3-3.3 9.4-9.4 1 1z"/><path d="M18 2 22 6"/></svg></span>
+          <span class="topic-score-badge">${critMap.arq.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 03 · Arquitetura &amp; Obra</span>
+          <h2 class="card-h3">Reforma &amp; <span class="accent-word">All-In</span></h2>
+          <p class="card-desc">Marque o que precisará fazer — o Caixa Hoje, o Teto Pessoal e o All-In/m² atualizam na hora.</p>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
+          <div class="topic-kpi">${formatBRL(reforma.reformaTotal)}</div>
+          <span class="pill-tag">All-In ${critMap.arq.metrics[0].value}</span>
+        </div>
+        ${auditCues.length ? `
+          <div style="padding:10px 14px;border-radius:14px;background:rgba(255,255,255,0.74);border:1px solid rgba(59,141,66,0.20);font-size:12.5px;color:var(--muted-fg);">
+            <strong style="color:var(--primary-deep);">Auditoria Texto/Fotos:</strong> ${escapeHtml(auditCues.slice(0, 3).join(' · '))}
+          </div>
+        ` : ''}
+        <div class="reforma-grid">
+          ${reforma.items.map((it) => `
+            <label class="reforma-item">
+              <input type="checkbox" data-reforma-id="${it.id}" ${it.active ? 'checked' : ''} />
+              <span style="font-weight:500;">${escapeHtml(it.label)}</span>
+              <span class="reforma-cost">${formatBRL(it.cost)}</span>
+            </label>
+          `).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-sky">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
+          <span class="pill-tag" style="color:var(--sky-deep);">CDI líq. 10,5% a.a.</span>
+        </div>
+        <div>
+          <span class="card-kicker" style="color:var(--sky-deep);">Tópico 04 · Retorno &amp; Custo de Oportunidade</span>
+          <h2 class="card-h3">Yield &amp; <span class="accent-word">Comprar vs Alugar</span></h2>
+          <p class="card-desc">Aluguel est. ${formatBRL(rental.alugMes)}/mês → Líq. PF ${formatBRL(rental.alugLiquido)}/mês (após vacância, adm e IR).</p>
+        </div>
+        <div style="display:flex;gap:16px;align-items:baseline;">
+          <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:15px;font-weight:500;color:var(--muted-fg);">líq. all-in</span></div>
+          <span style="font-size:13.5px;color:var(--muted-fg);">Bruto ${rental.yieldBrutoAa}% a.a.</span>
+        </div>
+        ${renderBuyVsRentChart(rental)}
+      </article>
+
+      <article class="magie-card glass-card">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
+          <span class="topic-score-badge">${critMap.geo.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 05 · Mini-mapa do entorno (500m / 800m)</span>
+          <h2 class="card-h3">Localização &amp; <span class="accent-word">Walk Score</span></h2>
+          <p class="card-desc">${escapeHtml(critMap.geo.detail)}</p>
+        </div>
+        <div class="topic-kpi">${walkScore}<span style="font-size:16px;color:var(--muted-fg);">/100 Walk Score</span></div>
+        <div id="minimap-slot">
+          ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter)}
+        </div>
+        <div class="poi-list">
+          ${(p.qa?.osmPois || []).slice(0, 4).map((poi) => `
+            <div class="poi-row">
+              <strong>${escapeHtml(poi.name)}</strong>
+              <span class="mono" style="font-size:12px;color:var(--muted-fg);">${poi.distM}m · ${poi.walkMin} min a pé</span>
+            </div>
+          `).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-sand">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/></svg></span>
+          <span class="topic-score-badge">${critMap.cnd.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker">Tópico 06 · Custos fixos mensais</span>
+          <h2 class="card-h3">Condomínio &amp; <span class="accent-word">IPTU</span></h2>
+          <p class="card-desc">${escapeHtml(critMap.cnd.detail)}</p>
+        </div>
+        <div class="topic-kpi">${formatBRL(rental.custoFixoMes)}<span style="font-size:16px;color:var(--muted-fg);">/mês</span></div>
+        <div class="topic-metrics-grid">
+          ${critMap.cnd.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-card">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-sand"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
+          <span class="topic-score-badge">${critMap.liq.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 07 · Velocidade de saída</span>
+          <h2 class="card-h3">Liquidez &amp; <span class="accent-word">Revenda</span></h2>
+          <p class="card-desc">${escapeHtml(critMap.liq.detail)}</p>
+        </div>
+        <div class="topic-kpi">${scores.liquidezVelocidade}</div>
+        <div class="topic-metrics-grid">
+          ${critMap.liq.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-card">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-leaf"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+          <span class="topic-score-badge">${critMap.jur.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 08 · Due diligence</span>
+          <h2 class="card-h3">Segurança <span class="accent-word">Jurídica</span></h2>
+          <p class="card-desc">${escapeHtml(critMap.jur.detail)}</p>
+        </div>
+        <div class="topic-metrics-grid">
+          ${critMap.jur.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-sky">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>
+          <span class="topic-score-badge">${critMap.abnb.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker" style="color:var(--sky-deep);">Tópico 09 · Airbnb / Temporada</span>
+          <h2 class="card-h3">Potencial <span class="accent-word">Short-Stay</span></h2>
+          <p class="card-desc">${escapeHtml(critMap.abnb.detail)}</p>
+        </div>
+        <div class="topic-kpi text-primary">${formatBRL(shortStay.liquidoMes)}<span style="font-size:15px;color:var(--muted-fg);">/mês líq.</span></div>
+        <div class="topic-metrics-grid">
+          ${critMap.abnb.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-volt">
+        <div class="card-top-row">
+          <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span>
+          <span class="topic-score-badge">${critMap.neg.score}/10</span>
+        </div>
+        <div>
+          <span class="card-kicker text-primary">Tópico 10 · Riscos &amp; Mesa de negociação</span>
+          <h2 class="card-h3">Sinais &amp; <span class="accent-word">Negociação</span></h2>
+          <p class="card-desc">${escapeHtml(critMap.neg.detail)}</p>
+        </div>
+        <div class="signals-grid">
+          ${signals.slice(0, 4).map((s) => `
+            <div class="signal-pill-card signal-${s.type}">
+              <span class="signal-dot"></span>
+              <div><strong>${escapeHtml(s.tag)}</strong><p>${escapeHtml(s.detail)}</p></div>
+            </div>
+          `).join('')}
+        </div>
+        <button type="button" class="btn-pill btn-pill-primary" id="card-go-proposta" style="margin-top:auto;">
+          Abrir simulador de proposta &amp; WhatsApp →
+        </button>
+      </article>
+    </div>
+  `;
+}
+
+function renderTabProposta(ev) {
+  const neg = ev.negotiation;
+  const aff = ev.affordability;
+  const sim = simulateNegotiationOffer(ev, state.offerDiscountPct ?? neg.anchorDiscPct, state.buyerBudget);
+  const ao = sim.affordabilityAtOffer;
+
+  return `
+    <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
+      <div class="rounds-grid">
+        <button type="button" class="magie-card glass-card card-interactive" data-jump-disc="${neg.openDiscPct}">
+          <span class="eyebrow-tag">Rodada 1 · Abertura (-${neg.openDiscPct}%)</span>
+          <div class="round-price">${formatBRL(neg.openOffer)}</div>
+          <p class="card-desc">Âncora inicial firme baseada no desvio hedônico e reforma estimada.</p>
+        </button>
+
+        <button type="button" class="magie-card glass-volt card-interactive" data-jump-disc="${neg.anchorDiscPct}">
+          <span class="confidence-pill">Rodada 2 · Alvo Ideal (-${neg.anchorDiscPct}%)</span>
+          <div class="round-price text-primary">${formatBRL(neg.anchorOffer)}</div>
+          <p class="card-desc">Ponto ótimo de risco/retorno onde a compra passa a compensar com folga.</p>
+        </button>
+
+        <button type="button" class="magie-card glass-sand card-interactive" data-jump-disc="${neg.maxDiscPct}">
+          <span class="pill-tag" style="align-self:flex-start;">Rodada 3 · Teto Máximo (-${neg.maxDiscPct}%)</span>
+          <div class="round-price">${formatBRL(neg.maxOffer)}</div>
+          <p class="card-desc">Limite defensável. Acima disso, priorize comparáveis na mesma região.</p>
+        </button>
+      </div>
+
+      <article class="magie-card glass-card">
+        <div class="card-top-row" style="flex-wrap:wrap;">
+          <div>
+            <span class="eyebrow-tag">Simulador em tempo real (-2% a +20%)</span>
+            <div class="topic-kpi" id="sim-offer-price" style="margin-top:10px;">${formatBRL(sim.newPrice)}</div>
+          </div>
+          <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+            <strong class="topic-kpi text-primary" id="sim-disc-label">${sim.discountPct >= 0 ? `-${sim.discountPct.toFixed(1)}%` : `+${Math.abs(sim.discountPct).toFixed(1)}%`}</strong>
+            <div style="font-size:13.5px;color:var(--muted-fg);" id="sim-savings-label">Economia direta: ${formatBRL(sim.directSavings)}</div>
+            ${aff.active && aff.personalMaxPrice ? `
+              <button type="button" class="quick-chip quick-chip-accent" data-jump-disc="${aff.sliderTargetDiscountPct}">
+                Ir para meu teto pessoal (${formatBRL(aff.personalMaxPrice)})
+              </button>
+            ` : ''}
+          </div>
+        </div>
+
+        ${ao && ao.active ? `
+          <div id="sim-pocket-banner" class="confidence-boost-bar" style="background:${ao.fitsPocket ? 'rgba(223,242,220,0.75)' : 'rgba(253,229,225,0.78)'};border-color:${ao.fitsPocket ? 'rgba(59,141,66,0.28)' : 'rgba(201,59,43,0.28)'};color:${ao.fitsPocket ? 'var(--primary-deep)' : 'var(--danger)'};">
+            <strong>${ao.fitsPocket ? '✓ Essa oferta cabe no seu bolso:' : '⚠ Essa oferta ainda aperta seu orçamento:'}</strong>
+            <span>${ao.rendaFamiliarMes > 0 ? `${ao.comprometimentoPct}% da renda` : ''}${ao.rendaFamiliarMes > 0 && ao.caixaDisponivel > 0 ? ' · ' : ''}${ao.caixaDisponivel > 0 ? `${ao.folgaCaixa >= 0 ? `folga de ${formatBRL(ao.folgaCaixa)}` : `déficit de ${formatBRL(Math.abs(ao.folgaCaixa))}`} no caixa` : ''}</span>
+          </div>
+        ` : ''}
+
+        <input type="range" id="offer-slider" class="offer-slider" min="-2" max="20" step="0.5" value="${sim.discountPct}" />
+
+        <div class="sim-kpis">
+          <div class="topic-metric-pill"><span>Nova Nota</span><strong class="text-primary" id="sim-new-score">${sim.newScore}/10 (${sim.scoreBoost >= 0 ? '+' : ''}${sim.scoreBoost})</strong></div>
+          <div class="topic-metric-pill"><span>Novo R$/m² vs bairro</span><strong id="sim-new-pm2">${formatBRL(sim.newPm2)}/m² (${sim.newDelta > 0 ? '+' : ''}${sim.newDelta}%)</strong></div>
+          <div class="topic-metric-pill"><span>Parcela + Fixo/mês</span><strong id="sim-monthly">${formatBRL(sim.newMonthlyTotal)}/mês</strong></div>
+          <div class="topic-metric-pill"><span>Economia financiamento</span><strong class="text-primary" id="sim-lifetime">${formatBRL(sim.interestSavingsLifetime)}</strong></div>
+        </div>
+
+        <div>
+          <div class="card-top-row" style="margin-bottom:12px;">
+            <span class="eyebrow-tag">Mensagem pronta para WhatsApp (com comparáveis do bairro)</span>
+            <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-copy-whatsapp">Copiar mensagem →</button>
+          </div>
+          <textarea id="whatsapp-box" class="whatsapp-textarea">${escapeHtml(sim.whatsappText)}</textarea>
+        </div>
+      </article>
+    </div>
+  `;
+}
+
+function updateCompareBadge() {
+  const b = document.getElementById('compare-count-badge');
+  if (b) b.textContent = String(state.compareList.length);
+}
+
+function addPropertyToCompare(prop) {
+  const key = propertyStorageKey(prop);
+  if (state.compareList.some((c) => propertyStorageKey(c) === key)) { showToast('Este imóvel já está no comparador.'); return; }
+  state.compareList = state.compareList.length >= 3 ? [state.compareList[0], state.compareList[1], prop] : [...state.compareList, prop];
+  updateCompareBadge();
+  showToast(`Adicionado ao comparador (${state.compareList.length}/3).`);
+  if (state.activeTab === 'comparar') renderResultBody();
+}
+
+function renderTabComparar() {
+  const evals = state.compareList.map((p) => evaluateProperty(p, { goal: state.goal, ...state.finOptions }));
+  const cmp = compareEvaluations(evals);
+  const suggestions = CATALOG_PROPERTIES.filter((c) => !state.compareList.some((x) => propertyStorageKey(x) === propertyStorageKey(c))).slice(0, 3);
+
+  const rows = [
+    { label: 'Preço pedido', key: 'preco', fmt: (e) => formatBRL(e.property.preco) },
+    { label: 'Alvo recomendado', key: 'alvo', fmt: (e) => formatBRL(e.negotiation.anchorOffer) },
+    { label: 'R$/m² pedido', key: 'pm2', fmt: (e) => `${formatBRL(e.property.pm2)}/m² (${e.property.delta > 0 ? '+' : ''}${e.property.delta}%)` },
+    { label: 'Caixa necessário hoje', key: 'caixaHoje', fmt: (e) => formatBRL(e.cash.totalCaixaHoje) },
+    { label: 'Custo mensal total', key: 'custoMensal', fmt: (e) => `${formatBRL(e.rental.custoMensalTotal)}/mês` },
+    { label: 'Condomínio + IPTU', key: 'fixoMes', fmt: (e) => `${formatBRL(e.rental.custoFixoMes)}/mês` },
+    { label: 'Yield líquido all-in', key: 'yieldLiq', fmt: (e) => `${e.rental.yieldLiqAa}% a.a.` },
+    { label: `Nota (${state.goal === 'investimento' ? 'Invest.' : 'Moradia'})`, key: 'score', fmt: (e) => `${e.scores.finalScore}/10` },
+  ];
+
+  return `
+    <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
+      <article class="magie-card glass-card">
+        <div>
+          <span class="eyebrow-tag">Comparador lado a lado (${evals.length}/3)</span>
+          <h2 class="card-h3" style="margin-top:8px;">Qual imóvel entrega mais <span class="accent-word">valor</span>?</h2>
+        </div>
+        <form id="compare-url-form" style="display:flex;gap:10px;flex-wrap:wrap;">
+          <input type="text" id="compare-url-input" class="url-input" style="background:rgba(255,255,255,0.85);border:1px solid rgba(20,28,21,0.12);border-radius:999px;padding:10px 18px;" placeholder="Cole outra URL para comparar..." required />
+          <button type="submit" class="btn-pill btn-pill-primary btn-sm">+ Adicionar URL</button>
+        </form>
+        ${suggestions.length ? `
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:13px;color:var(--muted-fg);">Adicionar em 1 clique:</span>
+            ${suggestions.map((s) => `<button type="button" class="filter-chip" data-quick-compare-id="${escapeHtml(s.qa.id)}">+ ${escapeHtml(s.bairro)} (${formatBRL(s.preco)})</button>`).join('')}
+          </div>
+        ` : ''}
+      </article>
+
+      <div class="compare-table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Métrica</th>
+              ${evals.map((e, idx) => `
+                <th>
+                  ${cmp.winnerIndex === idx && evals.length > 1 ? `<span class="compare-winner-badge">MELHOR VALOR</span><br/>` : ''}
+                  <strong style="color:var(--fg);">${escapeHtml(e.property.nome)}</strong><br/>
+                  <span style="font-size:12.5px;color:var(--muted-fg);">${escapeHtml(e.property.bairro)} · ${e.property.m2Min}m²</span>
+                  ${evals.length > 1 ? `<br/><button type="button" class="text-link-btn" data-remove-compare="${idx}" style="font-size:12px;">Remover</button>` : ''}
+                </th>
+              `).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r) => `
+              <tr>
+                <td>${r.label}</td>
+                ${evals.map((e, idx) => `<td class="${evals.length > 1 && cmp.metricWinners[r.key] === idx ? 'compare-best-cell' : ''}">${r.fmt(e)}</td>`).join('')}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderTabVisita(ev) {
+  const key = propertyStorageKey(ev.property);
+  const savedChecks = loadJSON(STORAGE_KEYS.checklist, {})[key] || {};
+  const savedNotes = loadJSON(STORAGE_KEYS.notes, {})[key] || '';
+  const items = buildVisitChecklist(ev);
+  const doneCount = items.filter((it) => savedChecks[it.id]).length;
+
+  return `
+    <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
+      <article class="magie-card glass-volt">
+        <div class="card-top-row">
+          <div>
+            <span class="eyebrow-tag" style="background:rgba(255,255,255,0.85);">Checklist presencial adaptado</span>
+            <h2 class="card-h3" style="margin-top:8px;">O que conferir na <span class="accent-word">visita</span></h2>
+          </div>
+          <span class="topic-score-badge">${doneCount}/${items.length}</span>
+        </div>
+
+        <div class="checklist-list">
+          ${items.map((it) => {
+            const checked = Boolean(savedChecks[it.id]);
+            return `
+              <label class="checklist-item ${checked ? 'is-done' : ''}">
+                <input type="checkbox" data-visit-check="${it.id}" ${checked ? 'checked' : ''} />
+                <div>
+                  <span style="font-size:11.5px;font-weight:700;color:var(--primary-deep);text-transform:uppercase;">${escapeHtml(it.cat)}</span>
+                  <div class="check-text" style="margin-top:3px;font-size:14.5px;">${escapeHtml(it.label)}</div>
+                </div>
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </article>
+
+      <article class="magie-card glass-card">
+        <div class="card-top-row">
+          <div>
+            <span class="eyebrow-tag">Anotações de campo</span>
+            <h3 class="card-h3" style="margin-top:8px;">Observações para o <span class="accent-word">dossiê</span></h3>
+          </div>
+          <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-print-from-visit">Imprimir dossiê</button>
+        </div>
+        <textarea id="visit-notes" class="whatsapp-textarea" style="min-height:150px;" placeholder="Sol da manhã, ruído na rua, portaria, abertura do proprietário...">${escapeHtml(savedNotes)}</textarea>
+      </article>
+    </div>
+  `;
+}
+
+function bindDynamicTabEvents() {
+  const ev = state.currentEval;
+  if (!ev) return;
+
+  const goProposta = () => {
+    state.activeTab = 'proposta';
+    syncResultTabs();
+    renderResultBody();
+  };
+  document.getElementById('hero-go-proposta')?.addEventListener('click', goProposta);
+  document.getElementById('card-go-proposta')?.addEventListener('click', goProposta);
+  document.getElementById('btn-hero-boost-paste')?.addEventListener('click', () => openPasteModal(true));
+
+  // Buyer Pocket Thermometer inputs & 1-click preset / jump to Proposta
+  const handlePocketChange = () => {
+    const renda = Math.max(0, Number(document.getElementById('pocket-renda')?.value) || 0);
+    const caixa = Math.max(0, Number(document.getElementById('pocket-caixa')?.value) || 0);
+    state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: renda, caixaDisponivel: caixa };
+    saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    recomputeAndRenderResult();
+  };
+  document.getElementById('pocket-renda')?.addEventListener('change', handlePocketChange);
+  document.getElementById('pocket-caixa')?.addEventListener('change', handlePocketChange);
+  document.getElementById('pocket-preset-btn')?.addEventListener('click', () => {
+    state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: 22000, caixaDisponivel: 260000 };
+    saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    recomputeAndRenderResult();
+    showToast('Simulação pessoal aplicada (R$ 22k/mês + R$ 260k caixa).');
+  });
+  document.getElementById('btn-apply-pocket-offer')?.addEventListener('click', () => {
+    state.offerDiscountPct = ev.affordability.sliderTargetDiscountPct;
+    state.activeTab = 'proposta';
+    syncResultTabs();
+    renderResultBody();
+    showToast(`Proposta ajustada para o seu teto pessoal (${formatBRL(ev.affordability.personalMaxPrice)}).`);
+  });
+
+  // Neighborhood Mini-Map interactive filters & pin hover/click HUD
+  const bindMiniMapInside = () => {
+    const slot = document.getElementById('minimap-slot');
+    if (!slot) return;
+    slot.querySelectorAll('[data-minimap-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.minimapFilter = btn.getAttribute('data-minimap-filter') || 'todos';
+        slot.innerHTML = renderNeighborhoodMiniMap(ev.property, ev.neighborhood, state.minimapFilter);
+        bindMiniMapInside();
+      });
+    });
+    const hudTxt = slot.querySelector('[data-minimap-hud-text]');
+    slot.querySelectorAll('.minimap-pin').forEach((pin) => {
+      const updateHud = () => {
+        if (!hudTxt) return;
+        hudTxt.textContent = `${pin.getAttribute('data-poi-name')} · ${pin.getAttribute('data-poi-meta')}`;
+      };
+      pin.addEventListener('mouseenter', updateHud);
+      pin.addEventListener('click', updateHud);
+    });
+  };
+  bindMiniMapInside();
+
+  ['fin-entrada', 'fin-fgts', 'fin-juros', 'fin-anos'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => {
+      state.finOptions.entradaPct = Number(document.getElementById('fin-entrada').value) || 20;
+      state.finOptions.fgts = Math.max(0, Number(document.getElementById('fin-fgts').value) || 0);
+      state.finOptions.jurosAa = Number(document.getElementById('fin-juros').value) || 10.5;
+      state.finOptions.anos = Number(document.getElementById('fin-anos').value) || 30;
+      recomputeAndRenderResult();
+    });
+  });
+
+  document.querySelectorAll('[data-sistema]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.finOptions.sistema = btn.getAttribute('data-sistema');
+      recomputeAndRenderResult();
+    });
+  });
+
+  document.querySelectorAll('[data-reforma-id]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      state.finOptions.activeReformaIds = Array.from(document.querySelectorAll('[data-reforma-id]:checked')).map((el) => el.getAttribute('data-reforma-id'));
+      recomputeAndRenderResult();
+    });
+  });
+
+  document.querySelectorAll('[data-jump-disc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.offerDiscountPct = Number(btn.getAttribute('data-jump-disc'));
+      renderResultBody();
+    });
+  });
+
+  const slider = document.getElementById('offer-slider');
+  slider?.addEventListener('input', () => {
+    const disc = Number(slider.value);
+    state.offerDiscountPct = disc;
+    const sim = simulateNegotiationOffer(ev, disc, state.buyerBudget);
+    document.getElementById('sim-offer-price').textContent = formatBRL(sim.newPrice);
+    document.getElementById('sim-disc-label').textContent = disc >= 0 ? `-${disc.toFixed(1)}%` : `+${Math.abs(disc).toFixed(1)}%`;
+    document.getElementById('sim-savings-label').textContent = `Economia direta: ${formatBRL(sim.directSavings)}`;
+    document.getElementById('sim-new-score').textContent = `${sim.newScore}/10 (${sim.scoreBoost >= 0 ? '+' : ''}${sim.scoreBoost})`;
+    document.getElementById('sim-new-pm2').textContent = `${formatBRL(sim.newPm2)}/m² (${sim.newDelta > 0 ? '+' : ''}${sim.newDelta}%)`;
+    document.getElementById('sim-monthly').textContent = `${formatBRL(sim.newMonthlyTotal)}/mês`;
+    document.getElementById('sim-lifetime').textContent = formatBRL(sim.interestSavingsLifetime);
+    document.getElementById('whatsapp-box').value = sim.whatsappText;
+    const pocketBanner = document.getElementById('sim-pocket-banner');
+    if (pocketBanner && sim.affordabilityAtOffer?.active) {
+      const ao = sim.affordabilityAtOffer;
+      pocketBanner.style.background = ao.fitsPocket ? 'rgba(223,242,220,0.75)' : 'rgba(253,229,225,0.78)';
+      pocketBanner.style.borderColor = ao.fitsPocket ? 'rgba(59,141,66,0.28)' : 'rgba(201,59,43,0.28)';
+      pocketBanner.style.color = ao.fitsPocket ? 'var(--primary-deep)' : 'var(--danger)';
+      pocketBanner.innerHTML = `<strong>${ao.fitsPocket ? '✓ Essa oferta cabe no seu bolso:' : '⚠ Essa oferta ainda aperta seu orçamento:'}</strong><span>${ao.rendaFamiliarMes > 0 ? `${ao.comprometimentoPct}% da renda` : ''}${ao.rendaFamiliarMes > 0 && ao.caixaDisponivel > 0 ? ' · ' : ''}${ao.caixaDisponivel > 0 ? `${ao.folgaCaixa >= 0 ? `folga de ${formatBRL(ao.folgaCaixa)}` : `déficit de ${formatBRL(Math.abs(ao.folgaCaixa))}`} no caixa` : ''}</span>`;
+    }
+  });
+
+  document.getElementById('btn-copy-whatsapp')?.addEventListener('click', () => {
+    const txt = document.getElementById('whatsapp-box')?.value || '';
+    navigator.clipboard?.writeText(txt).then(() => showToast('Mensagem copiada para o WhatsApp!'), () => showToast('Selecione o texto para copiar.'));
+  });
+
+  document.getElementById('compare-url-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('compare-url-input');
+    const raw = inp?.value.trim();
+    if (!raw) return;
+    inp.value = '';
+    await analyzeIncomingUrl(raw, { addToCompare: true });
+  });
+
+  document.querySelectorAll('[data-quick-compare-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const found = CATALOG_PROPERTIES.find((c) => c.qa.id === btn.getAttribute('data-quick-compare-id'));
+      if (found) addPropertyToCompare(found);
+    });
+  });
+
+  document.querySelectorAll('[data-remove-compare]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.compareList.splice(Number(btn.getAttribute('data-remove-compare')), 1);
+      updateCompareBadge();
+      renderResultBody();
+    });
+  });
+
+  document.querySelectorAll('[data-visit-check]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const key = propertyStorageKey(ev.property);
+      const all = loadJSON(STORAGE_KEYS.checklist, {});
+      all[key] = all[key] || {};
+      all[key][cb.getAttribute('data-visit-check')] = cb.checked;
+      saveJSON(STORAGE_KEYS.checklist, all);
+      renderResultBody();
+    });
+  });
+
+  document.getElementById('visit-notes')?.addEventListener('input', (e) => {
+    const key = propertyStorageKey(ev.property);
+    const all = loadJSON(STORAGE_KEYS.notes, {});
+    all[key] = e.target.value;
+    saveJSON(STORAGE_KEYS.notes, all);
+  });
+
+  document.getElementById('btn-print-from-visit')?.addEventListener('click', () => window.print());
+}
+
+function escapeHtml(str = '') {
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+document.addEventListener('DOMContentLoaded', init);

@@ -1,0 +1,211 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { CATALOG_PROPERTIES, REGIONAL_POLES, resolveItbiRate } from '../frontend/js/engine/benchmarks.js';
+import {
+  computeHedonicValuation,
+  computeRenovationBudget,
+  computeCashRequired,
+  computeFinancing,
+  evaluateProperty,
+  simulateNegotiationOffer,
+  compareEvaluations,
+  buildVisitChecklist,
+} from '../frontend/js/engine/valuation.js';
+import {
+  matchCatalogOrHistory,
+  resolveUrlOffline,
+  encodeShareState,
+  decodeShareState,
+} from '../frontend/js/engine/urlParser.js';
+
+test('30+ regional poles benchmark loaded and dynamic ITBI rates accurate', () => {
+  assert.ok(REGIONAL_POLES.length >= 30);
+  assert.equal(resolveItbiRate('Santo André'), 0.02);
+  assert.equal(resolveItbiRate('Florianópolis'), 0.02);
+  assert.equal(resolveItbiRate('Curitiba'), 0.027);
+  assert.equal(resolveItbiRate('Campinas'), 0.027);
+  assert.equal(resolveItbiRate('São Paulo'), 0.03);
+  assert.equal(resolveItbiRate('Rio de Janeiro'), 0.03);
+  assert.equal(resolveItbiRate('Cidade Desconhecida'), 0.025);
+});
+
+test('Hedonic valuation computes exact adjustments and fair range', () => {
+  const sample = CATALOG_PROPERTIES[0]; // Pinheiros 64m², pronto, 1 vaga, 380m metro
+  const v = computeHedonicValuation(sample);
+  assert.equal(v.fArea, 0);
+  assert.equal(v.fEst, -0.01);
+  assert.equal(v.fVagas, 0);
+  assert.equal(v.fGeo, 0.04);
+  assert.ok(v.fairMin < v.fairMid && v.fairMid < v.fairMax);
+  assert.equal(v.faixaCode, 'above');
+  assert.equal(v.faixaLabel, 'Acima da faixa justa');
+});
+
+test('Caixa Necessário Hoje respects dynamic ITBI, FGTS and itemized renovation', () => {
+  const saProp = CATALOG_PROPERTIES[1]; // Santo André (2% ITBI), 86m², R$ 675.000
+  const ref = computeRenovationBudget(saProp);
+  assert.equal(ref.items.length, 6);
+  assert.ok(ref.reformaTotal > 0);
+
+  const cash = computeCashRequired(saProp, ref.reformaTotal, { entradaPct: 20, fgts: 50000 });
+  assert.equal(cash.itbiRate, 0.02);
+  assert.equal(cash.itbiTotal, Math.round(675000 * 0.02));
+  assert.equal(cash.cartorioRegistro, Math.round(675000 * 0.0135));
+  assert.equal(cash.taxaBancaria, 3200);
+  assert.equal(cash.entradaBruta, 135000);
+  assert.equal(cash.entradaLiquida, 85000);
+  assert.equal(cash.totalCaixaHoje, cash.entradaLiquida + cash.cartorioTotal + ref.reformaTotal);
+});
+
+test('Financing Price vs SAC calculates realistic monthly payments and SAC savings', () => {
+  const fin = computeFinancing(800000, 160000, { jurosAa: 10.5, anos: 30, sistema: 'sac' });
+  assert.equal(fin.fin, 640000);
+  assert.ok(fin.sacPrim > fin.priceParc, 'First SAC installment should exceed fixed Price installment');
+  assert.ok(fin.sacUlt < fin.priceParc, 'Last SAC installment should be lower than Price installment');
+  assert.ok(fin.economiaSac > 100000, 'SAC should save substantial interest over 30 years');
+});
+
+test('Weighted scoring differentiates moradia vs investimento and computes confidence seal', () => {
+  const studio = CATALOG_PROPERTIES[2]; // Curitiba studio, 0 vagas, em obras, hasGas: false
+  const evMoradia = evaluateProperty(studio, { goal: 'moradia' });
+  const evInvest = evaluateProperty(studio, { goal: 'investimento' });
+
+  assert.notEqual(evMoradia.scores.scoreMoradia, evMoradia.scores.scoreInvestimento);
+  assert.equal(evMoradia.scores.finalScore, Number(evMoradia.scores.scoreMoradia.toFixed(1)));
+  assert.equal(evInvest.scores.finalScore, Number(evInvest.scores.scoreInvestimento.toFixed(1)));
+  assert.equal(evMoradia.criteria.length, 8);
+  assert.ok(evMoradia.confidence.pct >= 32 && evMoradia.confidence.pct <= 100);
+  assert.ok(evMoradia.signals.some((s) => s.type === 'red' && s.tag.includes('Sem vaga')));
+  assert.ok(evMoradia.signals.some((s) => s.type === 'warn' && s.tag.includes('gás')));
+});
+
+test('URL parser resolves portals offline without false-positive fuzzy match on generic portals', () => {
+  // Exact Layer 1 match by ID
+  const exact = matchCatalogOrHistory('https://www.quintoandar.com.br/imovel/894512340/comprar?utm_source=test');
+  assert.ok(exact);
+  assert.equal(exact.qa.id, '894512340');
+
+  // Unseen generic portal URL must NOT fuzzy-match catalog
+  const unseenGeneric = matchCatalogOrHistory(
+    'https://www.quintoandar.com.br/imovel/999888777/comprar/apartamento-2-quartos-pinheiros-sao-paulo'
+  );
+  assert.equal(unseenGeneric, null);
+
+  // Layer 3 offline resolution parses typology, bedrooms, area, good price signal, and pole
+  const parsed = resolveUrlOffline(
+    'https://www.zapimoveis.com.br/imovel/venda-apartamento-3-quartos-moema-sao-paulo-92m2-2-vagas-id-12345678/?isSaleGoodPrice=true'
+  );
+  assert.equal(parsed.qa.source, 'ZAP');
+  assert.equal(parsed.slug, 'moema-sp');
+  assert.equal(parsed.m2Min, 92);
+  assert.equal(parsed.vagas, 2);
+  assert.equal(parsed.qa.extractedFields.area, 'real');
+  assert.equal(parsed.qa.extractedFields.vagas, 'real');
+  assert.ok(parsed.pm2 < parsed.regMed, 'Good price signal should apply 0.935 factor');
+});
+
+test('Negotiation simulator, comparator, dynamic checklist, and stateless share codec', () => {
+  const ev1 = evaluateProperty(CATALOG_PROPERTIES[0], { goal: 'moradia' });
+  const ev2 = evaluateProperty(CATALOG_PROPERTIES[3], { goal: 'moradia' });
+
+  const sim = simulateNegotiationOffer(ev1, 10);
+  assert.ok(sim.newPrice < ev1.property.preco);
+  assert.ok(sim.newScore >= ev1.scores.finalScore);
+  assert.ok(sim.whatsappText.includes('proposta formal'));
+
+  const cmp = compareEvaluations([ev1, ev2]);
+  assert.equal(cmp.items.length, 2);
+  assert.ok(cmp.winnerIndex === 0 || cmp.winnerIndex === 1);
+  assert.equal(cmp.metricWinners.preco, 1); // Vila Mariana R$ 840k < Pinheiros R$ 1.185M
+
+  const checklist = buildVisitChecklist(ev1);
+  assert.ok(checklist.length >= 6);
+
+  const hash = `#veredito=${encodeShareState(ev1.property, 'investimento', 8.5)}`;
+  const decoded = decodeShareState(hash);
+  assert.ok(decoded);
+  assert.equal(decoded.goal, 'investimento');
+  assert.equal(decoded.offerDisc, 8.5);
+  assert.equal(decoded.property.preco, ev1.property.preco);
+});
+
+import {
+  GRANULAR_NEIGHBORHOODS,
+  resolveCepOffline,
+  generateMicroComparables,
+} from '../frontend/js/engine/benchmarks.js';
+import { computeBuyerAffordability } from '../frontend/js/engine/valuation.js';
+import { parseListingText } from '../frontend/js/engine/textExtractor.js';
+
+test('Granular neighborhoods (140+), CEP resolution, and micro-region comparables', () => {
+  assert.ok(GRANULAR_NEIGHBORHOODS.length >= 120, 'Should include 120+ audited granular neighborhoods');
+
+  const cepPinheiros = resolveCepOffline('05417-001');
+  assert.ok(cepPinheiros);
+  assert.equal(cepPinheiros.neighborhood.slug, 'pinheiros-sp');
+
+  const cepLeblon = resolveCepOffline('22430041');
+  assert.ok(cepLeblon);
+  assert.equal(cepLeblon.neighborhood.name, 'Leblon');
+  assert.ok(cepLeblon.neighborhood.pm2 > 20000);
+
+  const cepJardimSA = resolveCepOffline('09080-300');
+  assert.ok(cepJardimSA);
+  assert.equal(cepJardimSA.neighborhood.slug, 'jardim-santo-andre-sp');
+
+  const comps = generateMicroComparables(CATALOG_PROPERTIES[0], cepPinheiros.neighborhood);
+  assert.ok(comps.length >= 4);
+  assert.ok(comps[0].pm2 > 0 && comps[0].endereco.length > 4);
+});
+
+test('Pasted listing text & visual tags extract real fields and boost confidence to ~100%', () => {
+  const sampleText = `
+    Apartamento à venda em Moema, São Paulo - SP · CEP 04077-020
+    Alameda dos Nhambiquaras · 11º andar · Sol da manhã · Gás encanado
+    Valor de venda: R$ 1.240.000
+    Área útil: 82 m² · 2 quartos (1 suíte) · 2 vagas de garagem
+    Condomínio: R$ 1.150/mês · IPTU: R$ 3.600/ano
+    Estado original, sem armários planejados e varanda sem vidro.
+  `;
+  const { property, summary } = parseListingText(sampleText, null, {
+    tags: ['piso_antigo'],
+    photoCount: 2,
+    notes: ['Foto sala: Boa iluminação natural'],
+  });
+  assert.equal(property.preco, 1240000);
+  assert.equal(property.m2Min, 82);
+  assert.equal(property.qa.condMes, 1150);
+  assert.equal(property.qa.iptuMes, 300); // 3600/12 annual auto-conversion
+  assert.equal(property.vagas, 2);
+  assert.equal(property.qa.hasGas, true);
+  assert.equal(property.qa.andar, '11º andar');
+  assert.ok(property.qa.faceSolar.includes('Sol da manhã'));
+  assert.equal(property.slug, 'moema-sp');
+  assert.ok(property.qa.visualAudit.suggestedReformaItems.includes('piso'));
+  assert.ok(property.qa.visualAudit.suggestedReformaItems.includes('marcenaria'));
+  assert.equal(summary.extractedCount, 6);
+
+  const ev = evaluateProperty(property, { goal: 'moradia' });
+  assert.equal(ev.confidence.pct, 100);
+});
+
+test('Buyer Affordability Thermometer computes income %, cash surplus/deficit, and personal max price', () => {
+  const ev = evaluateProperty(CATALOG_PROPERTIES[0], { goal: 'moradia' }); // Pinheiros R$ 1.185M
+  const tight = computeBuyerAffordability(ev, { rendaFamiliarMes: 18000, caixaDisponivel: 220000, limiteRendaPct: 30 });
+  assert.equal(tight.active, true);
+  assert.equal(tight.fitsPocket, false);
+  assert.ok(tight.comprometimentoPct > 30);
+  assert.ok(tight.folgaCaixa < 0);
+  assert.ok(tight.personalMaxPrice > 0 && tight.personalMaxPrice < ev.property.preco);
+
+  const comfy = computeBuyerAffordability(ev, { rendaFamiliarMes: 45000, caixaDisponivel: 500000, limiteRendaPct: 30 });
+  assert.equal(comfy.fitsPocket, true);
+  assert.ok(comfy.comprometimentoPct < 30);
+  assert.ok(comfy.folgaCaixa > 0);
+
+  const sim = simulateNegotiationOffer(ev, 12, { rendaFamiliarMes: 32000, caixaDisponivel: 360000, limiteRendaPct: 30 });
+  assert.ok(sim.affordabilityAtOffer);
+  assert.ok(sim.affordabilityAtOffer.comprometimentoMes < tight.comprometimentoMes);
+  assert.ok(sim.whatsappText.includes('comparáveis na micro-região'));
+});
