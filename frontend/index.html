@@ -45,61 +45,105 @@
     </div>
   </header>
 
-  <!-- HOME VIEW — OPENAI-STYLE CALM COMPOSER + 7 SPECIALIST DOTS + 3 FEATURED PROPERTIES -->
-  <main id="view-home" class="home-google-shell">
-    <section class="home-google-center" aria-label="Analisar anúncio de imóvel">
-      <!-- OpenAI Dots Specialist Squad Strip -->
-      <div class="home-dots-crew" id="home-dots-crew" aria-label="Nossos 7 agentes especialistas"></div>
+  <!-- HOME VIEW — UBER-STYLE 2-COLUMN SPLIT HERO (FIELDS LEFT · PHOTO MOSAIC RIGHT) + 6 RECOMMENDED CARDS -->
+  <main id="view-home" class="home-uber-shell">
+    <section class="uber-hero-split" aria-label="Analisar anúncio de imóvel">
+      <!-- LEFT COLUMN: Location kicker, bold left-aligned headline, 7 3D specialists, stacked connected fields & primary CTA -->
+      <div class="uber-hero-left">
+        <div class="uber-location-row">
+          <span class="uber-loc-pin" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
+          </span>
+          <span>Brasil · 144 bairros auditados</span>
+          <span class="uber-loc-sep">·</span>
+          <span class="uber-loc-muted">7 especialistas 3D</span>
+        </div>
 
-      <div class="home-google-brand">
-        <h1 class="home-google-title">
-          Veredito<span class="home-title-dot" aria-hidden="true">.</span>
+        <h1 class="uber-hero-title">
+          Compre com clareza<span class="home-title-dot" aria-hidden="true">.</span>
         </h1>
-        <p class="home-google-subtitle">
-          Cole o link do imóvel. Nossos 7 especialistas analisam para você.
+
+        <p class="uber-hero-sub">
+          Cole o link de qualquer anúncio. Nossos 7 especialistas auditam preço justo, caixa real, entorno e quanto negociar.
         </p>
+
+        <!-- Compact 7 3D Wobnimo Specialists Strip -->
+        <div class="home-dots-crew uber-dots-strip" id="home-dots-crew" aria-label="Nossos 7 agentes especialistas"></div>
+
+        <!-- Goal Pill Switcher (Uber Pickup-style pill) -->
+        <div class="uber-goal-pills" role="group" aria-label="Objetivo da compra">
+          <button type="button" class="uber-goal-pill is-active" data-goal="moradia">Para Morar</button>
+          <button type="button" class="uber-goal-pill" data-goal="investimento">Para Investir</button>
+        </div>
+
+        <!-- Uber-style Connected 2-Field Form Stack -->
+        <form class="uber-hero-form" id="home-url-form" autocomplete="off">
+          <div class="uber-fields-stack">
+            <div class="uber-connector-line" aria-hidden="true"></div>
+
+            <!-- Field 1: Listing URL or CEP -->
+            <div class="uber-input-row" id="home-url-bar">
+              <span class="uber-node-dot" aria-hidden="true"></span>
+              <input
+                type="text"
+                id="home-url-input"
+                class="uber-field-input"
+                placeholder="Cole o link do anúncio (ZAP, QuintoAndar, Chaves na Mão) ou CEP"
+                aria-label="URL do anúncio do imóvel ou CEP"
+                autofocus
+                required
+              />
+              <span class="portal-tag" id="portal-detect-pill" hidden></span>
+              <button type="button" class="google-clear-btn" id="home-clear-url" aria-label="Limpar busca" hidden>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+
+            <!-- Field 2: Optional Monthly Family Income (feeds Caco's pocket check!) -->
+            <div class="uber-input-row">
+              <span class="uber-node-square" aria-hidden="true"></span>
+              <input
+                type="text"
+                id="home-budget-input"
+                class="uber-field-input"
+                inputmode="numeric"
+                placeholder="Sua renda familiar mensal (opcional · ex.: R$ 22.000)"
+                aria-label="Renda familiar mensal opcional para checar se cabe no bolso"
+              />
+            </div>
+          </div>
+
+          <div class="uber-cta-row">
+            <button type="submit" class="uber-primary-btn" id="home-analyze-btn">
+              Analisar imóvel
+            </button>
+            <button type="button" class="uber-link-btn" id="home-open-paste-btn">
+              Ou colar texto e fotos do anúncio
+            </button>
+          </div>
+        </form>
       </div>
 
-      <form class="google-search-form" id="home-url-form" autocomplete="off">
-        <div class="google-search-bar openai-composer" id="home-url-bar">
-          <span class="google-search-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8"/>
-              <path d="m21 21-4.3-4.3"/>
-            </svg>
-          </span>
-          <input
-            type="text"
-            id="home-url-input"
-            class="google-search-input"
-            placeholder="Cole a URL do anúncio (QuintoAndar, ZAP, VivaReal, OLX, Loft) ou CEP..."
-            aria-label="URL do anúncio do imóvel ou CEP"
-            autofocus
-            required
-          />
-          <span class="portal-tag" id="portal-detect-pill" hidden></span>
-          <button type="button" class="google-clear-btn" id="home-clear-url" aria-label="Limpar busca" hidden>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-          </button>
-          <button type="submit" class="openai-send-btn" id="home-analyze-btn" aria-label="Analisar imóvel" title="Analisar imóvel">
-            <span class="btn-label" hidden>Analisar</span>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      <!-- RIGHT COLUMN: Uber-style Staggered 2-Column Architectural Photography Mosaic + Frosted Floating Action Bar -->
+      <div class="uber-hero-right" aria-label="Galeria de imóveis auditados">
+        <div class="uber-photo-mosaic" id="home-hero-mosaic"></div>
+        <div class="uber-mosaic-float-bar">
+          <div class="uber-mosaic-float-copy">
+            <strong>Em dúvida entre 2 imóveis?</strong>
+            <span>Os 7 especialistas votam no vencedor</span>
+          </div>
+          <button type="button" class="uber-mosaic-float-btn" id="home-mosaic-compare-btn">
+            Comparar agora
           </button>
         </div>
-
-        <div class="google-search-actions">
-          <button type="button" class="btn-pill google-btn-secondary" id="home-open-paste-btn">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-            <span>Colar texto ou fotos</span>
-          </button>
-        </div>
-      </form>
+      </div>
     </section>
 
-    <!-- 3 FEATURED PROPERTIES TO ANALYZE -->
-    <section class="home-featured-section" aria-label="Imóveis em destaque para analisar">
+    <!-- 6 RECOMMENDED PROPERTIES GRID (3 x 2, INCLUDING AV. PORTUGAL / SHOPPING ABC LAUNCH) -->
+    <section class="home-featured-section uber-recommended-section" aria-label="Imóveis recomendados para analisar">
       <div class="home-featured-head">
-        <h2>Imóveis em destaque para analisar</h2>
+        <h2>Imóveis recomendados para analisar</h2>
+        <p class="home-featured-sub">Anúncios reais auditados pelos 7 especialistas — clique em qualquer imóvel ou salve para comparar.</p>
       </div>
       <div class="home-featured-grid" id="home-featured-grid"></div>
     </section>

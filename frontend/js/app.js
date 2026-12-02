@@ -46,7 +46,7 @@ import {
 } from './components/charts.js';
 import { renderNeighborhoodMiniMap } from './components/minimap.js';
 import { renderStreetHeatmapWidget } from './components/heatmap.js';
-import { resolvePropertyPhoto } from './components/propertyPhotos.js';
+import { resolvePropertyPhoto, HERO_MOSAIC_PHOTOS } from './components/propertyPhotos.js';
 
 const STORAGE_KEYS = {
   history: 'veredito_history_v1',
@@ -200,6 +200,7 @@ function init() {
   bindGlobalEvents();
   syncSavedBadge();
   renderHomeDotsCrew();
+  renderHomeHeroMosaic();
   renderFeaturedHomeCards();
   renderCatalogFilters();
   renderCatalogGrid();
@@ -367,9 +368,25 @@ function bindGlobalEvents() {
     e.preventDefault();
     const raw = homeInput?.value.trim();
     if (!raw) return;
+    const budgetRaw = document.getElementById('home-budget-input')?.value || '';
+    const budgetDigits = Number(budgetRaw.replace(/[^\d]/g, ''));
+    if (budgetDigits >= 2000) {
+      state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: budgetDigits };
+      saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    }
     setHomeMascotsState('thinking');
     await analyzeIncomingUrl(raw);
     setHomeMascotsState('idle');
+  });
+
+  document.getElementById('home-mosaic-compare-btn')?.addEventListener('click', () => {
+    const compareSeed = state.favorites.length >= 2
+      ? state.favorites.slice(0, 3)
+      : [CATALOG_PROPERTIES[6], CATALOG_PROPERTIES[3], CATALOG_PROPERTIES[0]].filter(Boolean);
+    state.compareList = compareSeed;
+    updateCompareBadge();
+    openProperty(compareSeed[0], { instant: true, tab: 'comparar' });
+    showToast(`Comparando ${compareSeed.length} imóveis com voto dos 7 especialistas.`);
   });
 
   document.getElementById('result-url-form')?.addEventListener('submit', async (e) => {
@@ -766,12 +783,50 @@ function renderHomeDotsCrew() {
   ).join('');
 }
 
+function renderHomeHeroMosaic() {
+  const mosaic = document.getElementById('home-hero-mosaic');
+  if (!mosaic) return;
+
+  // Uber-style 2-column staggered architectural photo mosaic (6 distinct properties)
+  const mapIdx = [6, 3, 0, 4, 5, 2];
+  const col1 = [0, 2, 4];
+  const col2 = [1, 3, 5];
+
+  const renderTile = (photoIdx) => {
+    const item = HERO_MOSAIC_PHOTOS[photoIdx];
+    const catalogIdx = mapIdx[photoIdx];
+    if (!item) return '';
+    return `
+      <button type="button" class="uber-mosaic-tile" data-mosaic-catalog-idx="${catalogIdx}" aria-label="Analisar ${escapeHtml(item.label)}">
+        <img src="${item.src}" alt="${escapeHtml(item.label)}" loading="eager" />
+        <span class="uber-mosaic-caption">${escapeHtml(item.label)}</span>
+      </button>
+    `;
+  };
+
+  mosaic.innerHTML = `
+    <div class="uber-mosaic-col is-left">
+      ${col1.map(renderTile).join('')}
+    </div>
+    <div class="uber-mosaic-col is-right">
+      ${col2.map(renderTile).join('')}
+    </div>
+  `;
+
+  mosaic.querySelectorAll('[data-mosaic-catalog-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const prop = CATALOG_PROPERTIES[Number(btn.getAttribute('data-mosaic-catalog-idx'))];
+      if (prop) openProperty(prop);
+    });
+  });
+}
+
 function renderFeaturedHomeCards() {
   const grid = document.getElementById('home-featured-grid');
   if (!grid) return;
 
-  // 3 diverse highlight properties: Vila Mariana (opportunity), Pinheiros (negotiate), Batel Curitiba (studio / em obras)
-  const featuredIndices = [3, 0, 2];
+  // 6 diverse recommended properties (3x2 grid), led by Portugal 740 (Av. Portugal / Shopping ABC)
+  const featuredIndices = [6, 3, 0, 2, 4, 5];
   const featuredList = featuredIndices
     .map((idx) => CATALOG_PROPERTIES[idx])
     .filter(Boolean);
@@ -780,21 +835,33 @@ function renderFeaturedHomeCards() {
     .map((prop, i) => {
       const ev = evaluateProperty(prop, { goal: state.goal });
       const council = evaluateAgentCouncil(ev);
-      const badgeCls =
-        ev.verdict.tier === 'priority'
-          ? 'is-priority'
-          : ev.verdict.tier === 'negotiate'
-          ? 'is-negotiate'
-          : '';
-      const chipLabel =
-        ev.verdict.tier === 'priority'
-          ? 'Oportunidade'
-          : ev.verdict.tier === 'negotiate'
-          ? 'Negociar'
-          : 'Atenção';
-      const vagasTxt = prop.vagas === 0 ? 'Sem vaga' : `${prop.vagas} vaga${prop.vagas === 1 ? '' : 's'}`;
-      const shortTitle = `${prop.bairro}, ${prop.cidade}`;
-      const subTitle = `${prop.pad.split('·').pop()?.trim() || prop.nome} · ${prop.m2Min}m² · ${vagasTxt}`;
+      const isLaunch = prop.est === 'lancamento';
+      const badgeCls = isLaunch
+        ? 'is-launch'
+        : ev.verdict.tier === 'priority'
+        ? 'is-priority'
+        : ev.verdict.tier === 'negotiate'
+        ? 'is-negotiate'
+        : '';
+      const chipLabel = isLaunch
+        ? 'Lançamento'
+        : ev.verdict.tier === 'priority'
+        ? 'Oportunidade'
+        : ev.verdict.tier === 'negotiate'
+        ? 'Negociar'
+        : 'Atenção';
+      const areaTxt = prop.m2Max && prop.m2Max > prop.m2Min ? `${prop.m2Min}–${prop.m2Max}m²` : `${prop.m2Min}m²`;
+      const vagasTxt = prop.vagas === 0
+        ? 'Sem vaga'
+        : isLaunch && prop.m2Max >= 300
+        ? `${prop.vagas}–6 vagas`
+        : `${prop.vagas} vaga${prop.vagas === 1 ? '' : 's'}`;
+      const shortTitle = isLaunch
+        ? 'Portugal 740 · Av. Portugal'
+        : `${prop.bairro}, ${prop.cidade}`;
+      const subTitle = isLaunch
+        ? `${prop.cidade} · ${areaTxt} · até 4 suítes · ${vagasTxt}`
+        : `${prop.pad.split('·').pop()?.trim() || prop.nome} · ${areaTxt} · ${vagasTxt}`;
       const photoUrl = resolvePropertyPhoto(prop);
       const saved = isFavorited(prop);
 
