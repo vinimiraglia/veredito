@@ -406,10 +406,18 @@ function switchView(view) {
   state.view = view;
   document.getElementById('view-home').hidden = view !== 'home';
   document.getElementById('view-result').hidden = view !== 'result';
+  const hdrBtn = document.getElementById('header-search-trigger');
+  if (hdrBtn) {
+    hdrBtn.hidden = view === 'home';
+    const lbl = hdrBtn.querySelector('span');
+    if (lbl) lbl.textContent = 'Analisar outro link';
+  }
   syncHeaderTheme();
   if (view === 'home') {
-    setTimeout(() => state.globe?.resize(), 60);
-    renderCatalogGrid();
+    setTimeout(() => {
+      state.globe?.resize();
+      document.getElementById('home-url-input')?.focus();
+    }, 60);
     renderHistoryStrip();
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
