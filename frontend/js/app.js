@@ -12,6 +12,7 @@ import {
   resolveItbiRate,
 } from './engine/benchmarks.js';
 import {
+  DEFAULT_MACRO,
   evaluateProperty,
   simulateNegotiationOffer,
   compareEvaluations,
@@ -45,6 +46,7 @@ const STORAGE_KEYS = {
   notes: 'veredito_notes_v1',
   budget: 'veredito_budget_v1',
   itbiCsv: 'veredito_itbi_csv_v1',
+  snapshots: 'veredito_snapshots_v1',
 };
 
 const state = {
@@ -53,6 +55,7 @@ const state = {
   activeTab: 'resumo',
   selectedPoleSlug: null,
   avgSalePm2: 10678,
+  macro: DEFAULT_MACRO,
   currentProperty: null,
   currentEval: null,
   finOptions: {
@@ -101,6 +104,50 @@ function propertyStorageKey(prop) {
   return prop?.qa?.id || prop?.url || `${prop?.slug}-${prop?.preco}-${prop?.m2Min}`;
 }
 
+function recordLocalPriceSnapshot(prop) {
+  if (!prop || !prop.preco) return null;
+  const key = propertyStorageKey(prop);
+  const all = loadJSON(STORAGE_KEYS.snapshots, {});
+  const list = Array.isArray(all[key]) ? all[key] : [];
+  const now = Math.floor(Date.now() / 1000);
+  const last = list[list.length - 1];
+  if (!last || Math.abs(last.preco - prop.preco) >= 500 || (now - last.capturedAt) >= 6 * 3600) {
+    list.push({ preco: Math.round(prop.preco), condMes: Math.round(prop.qa?.condMes || 0), capturedAt: now });
+    all[key] = list.slice(-24);
+    saveJSON(STORAGE_KEYS.snapshots, all);
+  }
+  const firstPrice = list[0]?.preco || prop.preco;
+  const currentPrice = list[list.length - 1]?.preco || prop.preco;
+  const daysTracked = list.length >= 2 ? Math.max(0, Math.round((list[list.length - 1].capturedAt - list[0].capturedAt) / 86400)) : 0;
+  const priceDropPct = firstPrice > 0 ? Number((((currentPrice - firstPrice) / firstPrice) * 100).toFixed(1)) : 0;
+  let dropCount = 0;
+  for (let i = 1; i < list.length; i += 1) {
+    if (list[i].preco < list[i - 1].preco - 500) dropCount += 1;
+  }
+  let motivationSignal = 'Primeira captura — preço monitorado a partir de hoje';
+  if (dropCount >= 2 || priceDropPct <= -6) motivationSignal = 'Alta abertura para negociar (múltiplas quedas registradas)';
+  else if (dropCount >= 1 || priceDropPct <= -2) motivationSignal = 'Vendedor já flexibilizou preço — margem adicional na mesa';
+  else if (daysTracked >= 30) motivationSignal = `Imóvel monitorado há ${daysTracked} dias sem alteração`;
+  return { snapshots: list, count: list.length, daysTracked, firstPrice, currentPrice, priceDropPct, dropCount, motivationSignal };
+}
+
+async function syncLiveMacro() {
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 4500);
+    const resp = await fetch('/api/macro', { signal: controller.signal });
+    clearTimeout(t);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.ok && data.selicAa) {
+      state.macro = data;
+      if (state.currentProperty && state.view === 'result') recomputeAndRenderResult();
+    }
+  } catch {
+    // keep DEFAULT_MACRO offline
+  }
+}
+
 function showToast(message) {
   const el = document.getElementById('app-toast');
   if (!el) return;
@@ -135,6 +182,7 @@ function init() {
   renderCatalogGrid();
   renderHistoryStrip();
   syncBackendHistory();
+  syncLiveMacro();
 
   // Hydrate shared link either from /s/{token} server injection or #veredito= hash
   const sharedToken = window.__VEREDITO_SHARED_TOKEN__ || window.location.hash;
@@ -909,6 +957,7 @@ async function hydrateLiveOsmPois(prop) {
           walkScore: data.walkScore || state.currentProperty.qa?.walkScore || 0,
           osmSource: data.osmSource || 'regional_gis',
           osmPois: data.osmPois,
+          geoRisk: data.geoRisk || state.currentProperty.qa?.geoRisk || null,
         },
       };
       recomputeAndRenderResult();
@@ -948,6 +997,12 @@ function applySavedEdits(prop) {
 
 function openProperty(prop, opts = {}) {
   const enriched = prop._dataOrigin === 'text_extracted' ? structuredClone(prop) : applySavedEdits(structuredClone(prop));
+  const localHistory = recordLocalPriceSnapshot(enriched);
+  const serverHistory = enriched.qa?.priceHistory;
+  const bestHistory = (serverHistory && serverHistory.count >= (localHistory?.count || 0)) ? serverHistory : localHistory;
+  if (bestHistory) {
+    enriched.qa = { ...(enriched.qa || {}), priceHistory: bestHistory };
+  }
   state.currentProperty = enriched;
   if (!opts.preserveReformaIds) state.finOptions.activeReformaIds = null;
   state.activeTab = 'resumo';
@@ -966,6 +1021,8 @@ function openProperty(prop, opts = {}) {
   state.currentEval = evaluateProperty(enriched, {
     goal: state.goal,
     ...state.finOptions,
+    macro: state.macro,
+    priceHistory: bestHistory,
     buyerBudget: state.buyerBudget,
   });
   state.offerDiscountPct = typeof opts.offerDisc === 'number' ? opts.offerDisc : state.currentEval.negotiation.anchorDiscPct;
@@ -984,6 +1041,8 @@ function recomputeAndRenderResult() {
   state.currentEval = evaluateProperty(state.currentProperty, {
     goal: state.goal,
     ...state.finOptions,
+    macro: state.macro,
+    priceHistory: state.currentProperty.qa?.priceHistory || null,
     buyerBudget: state.buyerBudget,
   });
   const key = propertyStorageKey(state.currentProperty);
@@ -1195,10 +1254,34 @@ function renderBuyerPocketCard(ev) {
 }
 
 function renderAnalysisTopicCards(ev) {
-  const { property: p, valuation: v, cash, financing: fin, rental, reforma, shortStay, walkScore, scores, criteria, signals, comparables } = ev;
+  const {
+    property: p,
+    neighborhood: nb,
+    valuation: v,
+    cash,
+    incc,
+    macro,
+    financing: fin,
+    rental,
+    reforma,
+    shortStay,
+    lotGeoRisk,
+    priceHistory,
+    walkScore,
+    scores,
+    criteria,
+    signals,
+    comparables,
+  } = ev;
   const critMap = Object.fromEntries(criteria.map((c) => [c.id, c]));
   const fmtAdj = (val) => `${val > 0 ? '+' : ''}${Math.round(val * 100)}%`;
   const auditCues = p.qa?.visualAudit?.detectedCues || [];
+  const v2Details = [];
+  if (v.fAndar) v2Details.push(`Andar ${fmtAdj(v.fAndar)}`);
+  if (v.fSol) v2Details.push(`Sol ${fmtAdj(v.fSol)}`);
+  if (v.fIdade) v2Details.push(`Idade ${fmtAdj(v.fIdade)}`);
+  if (v.fCond) v2Details.push(`Cond/m² ${fmtAdj(v.fCond)}`);
+  const ibge = nb?.ibge2022 || null;
 
   return `
     ${renderBuyerPocketCard(ev)}
@@ -1209,9 +1292,9 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.fin.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker text-primary">Tópico 01 · Valuation hedônico &amp; Comparáveis</span>
+          <span class="card-kicker text-primary">Tópico 01 · Valuation hedônico v2 &amp; Comparáveis</span>
           <h2 class="card-h3">Preço &amp; <span class="accent-word">Valor Justo</span></h2>
-          <p class="card-desc">${v.faixaLabel} (${v.diffFairPct > 0 ? '+' : ''}${v.diffFairPct}% vs justo) · ${p.comps || 32} comparáveis auditados em ${escapeHtml(p.bairro)}.</p>
+          <p class="card-desc">${v.faixaLabel} (${v.diffFairPct > 0 ? '+' : ''}${v.diffFairPct}% vs justo) · Faixa estatística P25–P75: ${formatBRL(v.fairP25)} – ${formatBRL(v.fairP75)}.</p>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
           <div>
@@ -1228,7 +1311,7 @@ function renderAnalysisTopicCards(ev) {
           <div class="topic-metric-pill"><span>Ajuste área (${p.m2Min}m²)</span><strong>${fmtAdj(v.fArea)}</strong></div>
           <div class="topic-metric-pill"><span>Estágio (${p.ent})</span><strong>${fmtAdj(v.fEst)}</strong></div>
           <div class="topic-metric-pill"><span>Vagas (${p.vagas})</span><strong>${fmtAdj(v.fVagas)}</strong></div>
-          <div class="topic-metric-pill"><span>Referência ITBI</span><strong>${formatBRL(p.itbi)}/m²</strong></div>
+          <div class="topic-metric-pill"><span>${v2Details.length ? 'Micro-fatores v2' : 'Referência ITBI'}</span><strong>${v2Details.length ? escapeHtml(v2Details.slice(0, 2).join(' · ')) : `${formatBRL(p.itbi)}/m²`}</strong></div>
         </div>
         <div class="comps-box">
           <div class="comps-head">
@@ -1265,12 +1348,28 @@ function renderAnalysisTopicCards(ev) {
           <p class="card-desc">Entrada líquida + ITBI + Cartório (1,35%) + Banco + Reforma.</p>
         </div>
         ${renderCashBreakdownBar(cash)}
+        ${incc?.active ? `
+          <div class="incc-callout">
+            <strong>⚠ Correção INCC na obra (+${formatBRL(incc.extraInccCost)}):</strong>
+            <span>Saldo financiado corrigido a ${incc.inccAa}% a.a. (BCB) por ~${incc.monthsToKeys} meses até as chaves → saldo estimado de <strong>${formatBRL(incc.balanceAtKeys)}</strong>.</span>
+          </div>
+        ` : ''}
         <div class="fin-controls">
           <label class="fin-mini-field"><span>Entrada (%)</span><input type="number" id="fin-entrada" min="5" max="100" step="5" value="${cash.entradaPct}" /></label>
           <label class="fin-mini-field"><span>FGTS (R$)</span><input type="number" id="fin-fgts" min="0" step="10000" value="${cash.fgtsAplicado}" /></label>
-          <label class="fin-mini-field"><span>Juros (% a.a.)</span><input type="number" id="fin-juros" min="4" max="22" step="0.5" value="${fin.jurosAa}" /></label>
+          <label class="fin-mini-field"><span>Juros (% a.a.)</span><input type="number" id="fin-juros" min="4" max="22" step="0.1" value="${fin.jurosAa}" /></label>
           <label class="fin-mini-field"><span>Prazo (anos)</span><input type="number" id="fin-anos" min="5" max="35" step="5" value="${fin.anos}" /></label>
         </div>
+        ${Array.isArray(macro?.bankRates) && macro.bankRates.length ? `
+          <div class="bank-rates-row">
+            <span style="font-size:11px;color:var(--muted-fg);font-weight:600;">Taxas SBPE:</span>
+            ${macro.bankRates.map((bk) => `
+              <button type="button" class="bank-rate-chip ${Math.abs(fin.jurosAa - bk.taxaAa) < 0.06 ? 'is-active' : ''}" data-bank-rate="${bk.taxaAa}" title="${escapeHtml(bk.obs || '')}">
+                ${escapeHtml(bk.banco.split(' ')[0])} ${bk.taxaAa.toFixed(2).replace('.', ',')}%
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
         <div class="fin-compare-row">
           <button type="button" class="fin-box ${fin.sistema === 'sac' ? 'is-selected' : ''}" data-sistema="sac">
             <span>Tabela SAC (1ª parc.)</span>
@@ -1325,10 +1424,10 @@ function renderAnalysisTopicCards(ev) {
       <article class="magie-card glass-sky">
         <div class="card-top-row">
           <span class="icon-bubble icon-bubble-white"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
-          <span class="pill-tag" style="color:var(--sky-deep);">CDI líq. 10,5% a.a.</span>
+          <span class="pill-tag" style="color:var(--sky-deep);">${macro?.source === 'bcb_sgs_live' ? '✓ BCB SGS ao vivo' : 'Macro BCB'} · CDI líq. ${rental.cdiLiquidoAa.toFixed(1).replace('.', ',')}%</span>
         </div>
         <div>
-          <span class="card-kicker" style="color:var(--sky-deep);">Tópico 04 · Retorno &amp; Custo de Oportunidade</span>
+          <span class="card-kicker" style="color:var(--sky-deep);">Tópico 04 · Retorno, Custo de Oportunidade &amp; BCB</span>
           <h2 class="card-h3">Yield &amp; <span class="accent-word">Comprar vs Alugar</span></h2>
           <p class="card-desc">Aluguel est. ${formatBRL(rental.alugMes)}/mês → Líq. PF ${formatBRL(rental.alugLiquido)}/mês (após vacância, adm e IR).</p>
         </div>
@@ -1336,6 +1435,14 @@ function renderAnalysisTopicCards(ev) {
           <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:15px;font-weight:500;color:var(--muted-fg);">líq. all-in</span></div>
           <span style="font-size:13.5px;color:var(--muted-fg);">Bruto ${rental.yieldBrutoAa}% a.a.</span>
         </div>
+        ${macro ? `
+          <div class="macro-strip" title="Indicadores oficiais Banco Central do Brasil (API SGS)">
+            <div><span>Selic</span><strong>${Number(macro.selicAa).toFixed(2).replace('.', ',')}%</strong></div>
+            <div><span>CDI líq.</span><strong>${Number(macro.cdiLiquidoAa).toFixed(2).replace('.', ',')}%</strong></div>
+            <div><span>IPCA 12m</span><strong>${Number(macro.ipca12m).toFixed(2).replace('.', ',')}%</strong></div>
+            <div><span>INCC 12m</span><strong>${Number(macro.incc12m).toFixed(2).replace('.', ',')}%</strong></div>
+          </div>
+        ` : ''}
         ${renderBuyVsRentChart(rental)}
       </article>
 
@@ -1345,7 +1452,7 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.geo.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker text-primary">Tópico 05 · Mini-mapa do entorno (500m / 800m)</span>
+          <span class="card-kicker text-primary">Tópico 05 · Mini-mapa &amp; Risco no Nível da Rua</span>
           <h2 class="card-h3">Localização &amp; <span class="accent-word">Walk Score</span></h2>
           <p class="card-desc">${escapeHtml(critMap.geo.detail)}</p>
         </div>
@@ -1353,6 +1460,26 @@ function renderAnalysisTopicCards(ev) {
         <div id="minimap-slot">
           ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter)}
         </div>
+        ${lotGeoRisk ? `
+          <div class="georisk-grid">
+            <div class="georisk-pill ${lotGeoRisk.noiseLevel === 'alto' ? 'is-warn' : lotGeoRisk.noiseLevel === 'baixo' ? 'is-ok' : ''}" title="${escapeHtml(lotGeoRisk.noiseDetail)}">
+              <span>Ruído viário (via arterial)</span>
+              <strong>${lotGeoRisk.noiseLevel === 'alto' ? 'Alto' : lotGeoRisk.noiseLevel === 'moderado' ? 'Moderado' : 'Baixo'}${lotGeoRisk.nearestArterialM ? ` · ~${lotGeoRisk.nearestArterialM}m` : ''}</strong>
+            </div>
+            <div class="georisk-pill ${lotGeoRisk.verticalizationRisk === 'alto' ? 'is-warn' : 'is-ok'}" title="${escapeHtml(lotGeoRisk.verticalizationDetail)}">
+              <span>Risco nova torre / vista</span>
+              <strong>${lotGeoRisk.verticalizationRisk === 'alto' ? 'Alto (Eixo ZEU)' : 'Controlado'}</strong>
+            </div>
+            <div class="georisk-pill ${lotGeoRisk.flightCorridor ? 'is-warn' : 'is-ok'}" title="${escapeHtml(lotGeoRisk.flightCorridor || 'Fora dos cones principais de aproximação')}">
+              <span>Rota aérea</span>
+              <strong>${lotGeoRisk.flightCorridor ? 'Atenção (cone aéreo)' : 'Livre'}</strong>
+            </div>
+            <div class="georisk-pill ${lotGeoRisk.microFloodRisk === 'atencao' ? 'is-warn' : 'is-ok'}">
+              <span>Micro-drenagem</span>
+              <strong>${lotGeoRisk.microFloodRisk === 'atencao' ? 'Atenção hídrica' : 'Regular'}</strong>
+            </div>
+          </div>
+        ` : ''}
         <div class="poi-list">
           ${(p.qa?.osmPois || []).slice(0, 4).map((poi) => `
             <div class="poi-row">
@@ -1385,7 +1512,7 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.liq.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker text-primary">Tópico 07 · Velocidade de saída</span>
+          <span class="card-kicker text-primary">Tópico 07 · Velocidade de saída &amp; Censo IBGE 2022</span>
           <h2 class="card-h3">Liquidez &amp; <span class="accent-word">Revenda</span></h2>
           <p class="card-desc">${escapeHtml(critMap.liq.detail)}</p>
         </div>
@@ -1393,6 +1520,20 @@ function renderAnalysisTopicCards(ev) {
         <div class="topic-metrics-grid">
           ${critMap.liq.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
         </div>
+        ${ibge ? `
+          <div class="ibge-box">
+            <div class="ibge-head">
+              <span>Censo IBGE 2022 · ${escapeHtml(p.bairro)}</span>
+              <span class="pill-tag" style="padding:3px 9px;font-size:11px;">${escapeHtml(nb.demandLabel || 'Residencial')}</span>
+            </div>
+            <div class="ibge-metrics">
+              <div class="topic-metric-pill"><span>Renda domiciliar</span><strong>${formatBRL(ibge.rendaDomiciliarMedia)}/mês</strong></div>
+              <div class="topic-metric-pill"><span>Densidade urbana</span><strong>${Number(ibge.densidadeHabKm2).toLocaleString('pt-BR')} hab/km²</strong></div>
+              <div class="topic-metric-pill"><span>Domicílios 1 pessoa</span><strong>${ibge.domicilios1pPct}%</strong></div>
+              <div class="topic-metric-pill"><span>Crescimento 10a</span><strong class="text-primary">+${ibge.crescimentoPop10aPct}%</strong></div>
+            </div>
+          </div>
+        ` : ''}
       </article>
 
       <article class="magie-card glass-card">
@@ -1445,7 +1586,7 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.abnb.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker" style="color:var(--sky-deep);">Tópico 09 · Airbnb / Temporada</span>
+          <span class="card-kicker" style="color:var(--sky-deep);">Tópico 09 · Airbnb / Temporada · ${escapeHtml(shortStay.demandLabel || 'Sazonalidade')}</span>
           <h2 class="card-h3">Potencial <span class="accent-word">Short-Stay</span></h2>
           <p class="card-desc">${escapeHtml(critMap.abnb.detail)}</p>
         </div>
@@ -1458,6 +1599,22 @@ function renderAnalysisTopicCards(ev) {
         <div class="topic-metrics-grid">
           ${critMap.abnb.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
         </div>
+        ${Array.isArray(shortStay.seasonality12m) && shortStay.seasonality12m.length === 12 ? `
+          <div class="season-box">
+            <div class="season-head">
+              <span>Sazonalidade 12 meses (ocupação %)</span>
+              <span style="color:var(--primary-deep);">Pico: ${escapeHtml(shortStay.peakLabel)}</span>
+            </div>
+            <div class="season-bars">
+              ${shortStay.seasonality12m.map((m) => `
+                <div class="season-col" title="${m.month}: ${m.occPct}% de ocupação estimada">
+                  <div class="season-bar ${m.occPct >= shortStay.peakOccPct - 4 ? 'is-peak' : ''}" style="height:${Math.max(20, Math.round((m.occPct / 95) * 100))}%;"></div>
+                  <span>${m.month[0]}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
       </article>
 
       <article class="magie-card glass-volt">
@@ -1466,10 +1623,19 @@ function renderAnalysisTopicCards(ev) {
           <span class="topic-score-badge">${critMap.neg.score}/10</span>
         </div>
         <div>
-          <span class="card-kicker text-primary">Tópico 10 · Riscos &amp; Mesa de negociação</span>
+          <span class="card-kicker text-primary">Tópico 10 · Riscos, Histórico &amp; Mesa de negociação</span>
           <h2 class="card-h3">Sinais &amp; <span class="accent-word">Negociação</span></h2>
           <p class="card-desc">${escapeHtml(critMap.neg.detail)}</p>
         </div>
+        ${priceHistory ? `
+          <div class="price-history-banner">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="color:var(--primary-deep);">Radar de Preço (${priceHistory.count} ${priceHistory.count === 1 ? 'captura' : 'capturas'}${priceHistory.daysTracked > 0 ? ` · ${priceHistory.daysTracked}d` : ''})</strong>
+              ${priceHistory.priceDropPct < 0 ? `<span class="comp-status-pill">${priceHistory.priceDropPct}% desde 1ª captura</span>` : ''}
+            </div>
+            <span style="color:var(--muted-fg);">${escapeHtml(priceHistory.motivationSignal)}</span>
+          </div>
+        ` : ''}
         <div class="signals-grid">
           ${signals.slice(0, 5).map((s) => `
             <div class="signal-pill-card signal-${s.type}">
@@ -1802,7 +1968,13 @@ function bindDynamicTabEvents() {
           // offline ok
         }
         recomputeAndRenderResult();
-        showToast(`CSV ITBI importado: ${parsed.transactions.length} escrituras reais carregadas!`);
+        const st = parsed.stats || {};
+        const filteredTotal = (st.filteredOutliers || 0) + (st.filteredNonResidential || 0) + (st.filteredPartialFraction || 0);
+        showToast(
+          filteredTotal > 0
+            ? `CSV ITBI importado: ${parsed.transactions.length} escrituras válidas (${filteredTotal} outliers/não-residenciais filtrados)!`
+            : `CSV ITBI importado: ${parsed.transactions.length} escrituras reais carregadas!`
+        );
       } else {
         showToast(parsed.error || 'Não foi possível ler este CSV ITBI.');
       }
@@ -1958,6 +2130,16 @@ function bindDynamicTabEvents() {
       state.finOptions.jurosAa = Number(document.getElementById('fin-juros').value) || 10.5;
       state.finOptions.anos = Number(document.getElementById('fin-anos').value) || 30;
       recomputeAndRenderResult();
+    });
+  });
+
+  document.querySelectorAll('[data-bank-rate]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rate = Number(btn.getAttribute('data-bank-rate'));
+      if (!rate) return;
+      state.finOptions.jurosAa = rate;
+      recomputeAndRenderResult();
+      showToast(`Taxa aplicada: ${rate.toFixed(2).replace('.', ',')}% a.a.`);
     });
   });
 

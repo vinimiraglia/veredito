@@ -261,4 +261,87 @@ test('ITBI Prefeitura CSV parser and Street-Level Heatmap compute real deed medi
   assert.ok(hm.streets.length >= 4);
   assert.equal(hm.streets[0].source, 'CSV Prefeitura');
   assert.ok(hm.medianItbiPm2 > 10000);
+  assert.ok(hm.p25ItbiPm2 <= hm.medianItbiPm2 && hm.medianItbiPm2 <= hm.p75ItbiPm2);
+  assert.equal(hm.series24m.length, 6);
 });
+
+import { computeInccImpact, computeLotGeoRisk, DEFAULT_MACRO } from '../frontend/js/engine/valuation.js';
+
+test('Hedonic v2 (andar, sol, idade, cond/m²), INCC na planta, and building age text extraction', () => {
+  const txt = `
+    Apartamento à venda em Moema, São Paulo CEP 04077-020
+    Prédio construído em 2023 · 14º andar · Sol da manhã · Lazer completo · Gás encanado
+    Valor de venda: R$ 1.280.000 · Área útil: 80 m² · 2 vagas · Condomínio: R$ 700/mês · IPTU: R$ 3.600/ano
+  `;
+  const { property, summary } = parseListingText(txt);
+  assert.equal(summary.anoConstrucao, 2023);
+  assert.equal(summary.idadePredio, 3);
+  assert.equal(summary.hasLazer, true);
+
+  const v2 = computeHedonicValuation(property);
+  assert.equal(v2.fAndar, 0.03);
+  assert.equal(v2.fSol, 0.02);
+  assert.equal(v2.fIdade, 0.03);
+  assert.equal(v2.fCond, 0.015);
+  assert.ok(v2.fairP25 < v2.fairMid && v2.fairMid < v2.fairP75);
+
+  const launchProp = { ...CATALOG_PROPERTIES[2], est: 'lancamento', preco: 600000 };
+  const incc = computeInccImpact(launchProp, { entradaBruta: 120000 }, { incc12m: 6.5 });
+  assert.equal(incc.active, true);
+  assert.equal(incc.monthsToKeys, 30);
+  assert.ok(incc.extraInccCost > 65000);
+});
+
+test('ITBI statistical cleaning discards non-residential, <95% fraction, and IQR outliers', () => {
+  const dirtyCsv = [
+    'Logradouro;Bairro;Valor de Transação;Área Construída;Proporção Transmitida;Uso;Data',
+    'Rua Mourato Coelho;Pinheiros;920.000,00;64;100;Residencial;2026-09',
+    'Rua Mourato Coelho;Pinheiros;940.000,00;65;100;Apartamento;2026-09',
+    'Rua Mourato Coelho;Pinheiros;960.000,00;66;100;Apartamento;2026-09',
+    'Rua Mourato Coelho;Pinheiros;910.000,00;63;100;Apartamento;2026-08',
+    'Rua Mourato Coelho;Pinheiros;950.000,00;65;100;Apartamento;2026-08',
+    'Rua Mourato Coelho;Pinheiros;930.000,00;64;100;Apartamento;2026-08',
+    'Rua Mourato Coelho;Pinheiros;2.900.000,00;60;100;Apartamento;2026-09', // extreme outlier (> 48k/m²)
+    'Rua Mourato Coelho;Pinheiros;500.000,00;64;50;Apartamento;2026-09', // 50% fraction -> filtered
+    'Rua Mourato Coelho;Pinheiros;1.200.000,00;80;100;Loja Comercial;2026-09', // non-residential -> filtered
+  ].join('\n');
+
+  const res = parseItbiCsvText(dirtyCsv, 'pinheiros-sp');
+  assert.equal(res.ok, true);
+  assert.equal(res.stats.filteredPartialFraction, 1);
+  assert.equal(res.stats.filteredNonResidential, 1);
+  assert.equal(res.stats.filteredOutliers, 1);
+  assert.equal(res.transactions.length, 6);
+});
+
+test('IBGE 2022 micro-profile, 12m Short-Stay seasonality, Lot Geo-Risk, live macro CDI & priceHistory', () => {
+  const moema = GRANULAR_NEIGHBORHOODS.find((n) => n.slug === 'moema-sp');
+  const jurere = GRANULAR_NEIGHBORHOODS.find((n) => n.slug === 'jurere-internacional-sc');
+  assert.ok(moema.ibge2022 && moema.ibge2022.rendaDomiciliarMedia > 10000);
+  assert.equal(moema.seasonality12m.length, 12);
+  assert.equal(jurere.demandProfile, 'litoraneo');
+  assert.ok(jurere.seasonality12m[0].occPct > jurere.seasonality12m[4].occPct, 'Coastal Jan occ should beat May');
+
+  const geo = computeLotGeoRisk({ slug: 'moema-sp', end: 'Avenida Pavão · Moema' }, moema);
+  assert.equal(geo.noiseLevel, 'alto');
+  assert.ok(geo.flightCorridor && geo.flightCorridor.includes('Congonhas'));
+
+  const ev = evaluateProperty(CATALOG_PROPERTIES[0], {
+    goal: 'investimento',
+    macro: { ...DEFAULT_MACRO, cdiLiquidoAa: 12.1 },
+    priceHistory: {
+      count: 3,
+      daysTracked: 21,
+      firstPrice: 1260000,
+      currentPrice: 1185000,
+      priceDropPct: -6.0,
+      dropCount: 2,
+      motivationSignal: 'Alta abertura para negociar',
+    },
+  });
+  assert.equal(ev.rental.cdiLiquidoAa, 12.1);
+  assert.equal(ev.shortStay.seasonality12m.length, 12);
+  assert.ok(ev.signals.some((s) => s.tag.includes('baixou 6%')));
+  assert.ok(simulateNegotiationOffer(ev, 8).whatsappText.includes('-6%'));
+});
+

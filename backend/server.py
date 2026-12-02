@@ -26,6 +26,7 @@ from .doc_audit import audit_document_async, audit_photos_async, extract_text_fr
 from .dossier_pdf import build_dossier_pdf
 from .extractor import analyze_url_live, clean_url, parse_pasted_listing_text
 from .itbi_registry import get_itbi_street_heatmap, import_itbi_csv_bytes
+from .macro_bcb import fetch_live_macro
 from .osm import fetch_osm_pois
 from .share_og import render_og_png_card, render_og_svg_card, summarize_shared_property
 
@@ -33,8 +34,8 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 app = FastAPI(
     title="Veredito — Motor de Decisão Imobiliária",
-    version="2.0.0",
-    description="Cérebro analítico, financeiro, extração por URL/texto/CEP, 144 bairros auditados e links Open Graph.",
+    version="2.1.0",
+    description="Cérebro analítico, financeiro, extração por URL/texto/CEP, 144 bairros auditados, BCB SGS ao vivo, histórico de preços e links Open Graph.",
 )
 
 app.add_middleware(
@@ -66,11 +67,28 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "veredito",
-        "version": "2.0.0",
+        "version": "2.1.0",
         "poles": len(REGIONAL_POLES),
         "neighborhoods": len(GRANULAR_NEIGHBORHOODS),
         **stats,
     }
+
+
+@app.get("/api/macro")
+async def get_macro_indicators(refresh: bool = Query(default=False)) -> dict[str, Any]:
+    """Live Selic, CDI, IPCA 12m, INCC 12m, TR via Banco Central SGS API + bank mortgage rates."""
+    data = await fetch_live_macro(db=db, force_refresh=refresh)
+    return {"ok": True, **data}
+
+
+@app.get("/api/price-history")
+async def get_price_history(url: str = Query(..., min_length=4)) -> dict[str, Any]:
+    raw_url = url.strip()
+    if not raw_url.startswith(("http://", "https://")):
+        raw_url = f"https://{raw_url}"
+    cleaned = clean_url(raw_url)
+    history = db.get_price_history(cleaned)
+    return {"ok": True, **history}
 
 
 @app.post("/api/analyze-url")
@@ -84,12 +102,18 @@ async def analyze_url(req: AnalyzeUrlRequest) -> dict[str, Any]:
     cached = None if req.bypassCache else db.get_cached(cleaned)
     if cached:
         db.record_history(cleaned, cached, goal=goal)
-        return {"ok": True, "cached": True, "property": cached}
+        db.record_price_snapshot(cleaned, float(cached.get("preco") or 0), float(cached.get("qa", {}).get("condMes") or 0))
+        price_history = db.get_price_history(cleaned)
+        cached_with_hist = {**cached, "qa": {**cached.get("qa", {}), "priceHistory": price_history}}
+        return {"ok": True, "cached": True, "property": cached_with_hist, "priceHistory": price_history}
 
     prop = await analyze_url_live(raw_url, enrich_osm=True)
     db.set_cached(cleaned, prop)
     db.record_history(cleaned, prop, goal=goal)
-    return {"ok": True, "cached": False, "property": prop}
+    db.record_price_snapshot(cleaned, float(prop.get("preco") or 0), float(prop.get("qa", {}).get("condMes") or 0))
+    price_history = db.get_price_history(cleaned)
+    prop["qa"]["priceHistory"] = price_history
+    return {"ok": True, "cached": False, "property": prop, "priceHistory": price_history}
 
 
 @app.post("/api/analyze-text")
@@ -101,9 +125,15 @@ async def analyze_text(req: AnalyzeTextRequest) -> dict[str, Any]:
     prop["qa"]["walkScore"] = osm_info["walkScore"]
     prop["qa"]["osmSource"] = osm_info["osmSource"]
     prop["qa"]["osmPois"] = osm_info["osmPois"]
+    prop["qa"]["geoRisk"] = osm_info.get("geoRisk")
+    price_history = None
     if req.url.strip():
-        db.record_history(clean_url(req.url), prop, goal=goal)
-    return {"ok": True, "property": prop}
+        cleaned = clean_url(req.url)
+        db.record_history(cleaned, prop, goal=goal)
+        db.record_price_snapshot(cleaned, float(prop.get("preco") or 0), float(prop.get("qa", {}).get("condMes") or 0))
+        price_history = db.get_price_history(cleaned)
+        prop["qa"]["priceHistory"] = price_history
+    return {"ok": True, "property": prop, "priceHistory": price_history}
 
 
 @app.get("/api/cep/{cep}")

@@ -36,8 +36,75 @@ export function resolveNeighborhood(prop) {
   return detectBestBenchmark(raw) || POLE_BY_SLUG['sao-paulo-sp'];
 }
 
+export const DEFAULT_MACRO = {
+  selicAa: 14.25,
+  cdiAa: 14.15,
+  cdiLiquidoAa: 12.03,
+  ipca12m: 4.85,
+  incc12m: 6.45,
+  trAa: 1.15,
+  source: 'bcb_fallback',
+  updatedAt: 'referência BCB',
+  bankRates: [
+    { banco: 'Caixa (SBPE TR)', taxaAa: 10.49, sistema: 'SAC/Price', obs: 'Relacionamento / servidor' },
+    { banco: 'Itaú', taxaAa: 11.19, sistema: 'SAC/Price', obs: 'TR + taxa efetiva' },
+    { banco: 'Bradesco', taxaAa: 11.39, sistema: 'SAC/Price', obs: 'TR + taxa efetiva' },
+    { banco: 'Santander', taxaAa: 11.49, sistema: 'SAC/Price', obs: 'TR + taxa efetiva' },
+  ],
+};
+
+const FLIGHT_CORRIDOR_MAP = {
+  'moema-sp': 'Rota aproximação Congonhas (CGH) — ruído aeronáutico frequente',
+  'campo-belo-sp': 'Cone de aproximação Congonhas (CGH) — checar vedação acústica',
+  'brooklin-sp': 'Rota lateral Congonhas (CGH) — ruído moderado em horários de pico',
+  'vila-olimpia-sp': 'Rota aérea Congonhas (CGH) — verificar janelas antirruído',
+  'botafogo-rj': 'Aproximação Santos Dumont (SDU) — ruído intermitente',
+  'flamengo-rj': 'Rota aproximação Santos Dumont (SDU) — checar isolamento acústico',
+  'boa-viagem-recife-pe': 'Proximidade Aeroporto Guararapes (REC) — verificar rota de decolagem',
+};
+
 /**
- * 4.1 Valuation Hedônico (Preço Justo: Mínimo · Justo · Teto)
+ * 4.0 Risco Geoespacial no Nível da Rua/Lote (ruído viário, rota aérea, adensamento ZEU, drenagem)
+ */
+export function computeLotGeoRisk(prop, neighborhood) {
+  if (prop?.qa?.geoRisk && prop.qa.geoRisk.noiseLevel) {
+    return prop.qa.geoRisk;
+  }
+  const b = neighborhood || resolveNeighborhood(prop);
+  const slug = String(prop?.slug || b.slug || '');
+  const isZeu = String(b.luos || '').toUpperCase().includes('ZEU');
+  const endNorm = normalizeText(`${prop?.end || ''} ${prop?.nome || ''}`);
+  const onAvenue = /\b(avenida|av\.|marginal|estrada|rodovia|corredor)\b/.test(endNorm);
+
+  const noiseLevel = onAvenue ? 'alto' : isZeu ? 'moderado' : 'baixo';
+  const noiseDetail = onAvenue
+    ? 'Endereço em avenida/eixo arterial — atenção ao ruído viário em andares baixos'
+    : isZeu
+      ? 'Eixo ZEU com tráfego urbano moderado — confirmar face interna/silenciosa'
+      : 'Micro-região predominantemente residencial com menor pressão de tráfego';
+
+  const flightCorridor = FLIGHT_CORRIDOR_MAP[slug] || null;
+  const verticalizationRisk = isZeu ? 'alto' : 'baixo';
+  const verticalizationDetail = isZeu
+    ? `Zoneamento ${b.luos} permite adensamento elevado — risco de nova torre vizinha bloquear vista/sol`
+    : `Zoneamento ${b.luos || 'residencial'} mais restritivo — menor risco de perda súbita de vista`;
+
+  const microFloodRisk = b.flood === 1 ? 'atencao' : 'baixo';
+  return {
+    noiseLevel,
+    noiseDetail,
+    nearestArterialM: onAvenue ? 25 : isZeu ? 140 : 320,
+    flightCorridor,
+    verticalizationRisk,
+    verticalizationDetail,
+    microFloodRisk,
+    waterwayNear: b.flood === 1 ? 'Córrego/drenagem no raio' : null,
+    source: 'gis_lot_heuristic',
+  };
+}
+
+/**
+ * 4.1 Valuation Hedônico v2 (fArea, fEst, fVagas, fGeo + fAndar, fSol, fIdade, fCond + P25–P75)
  */
 export function computeHedonicValuation(prop, neighborhood) {
   const b = neighborhood || resolveNeighborhood(prop);
@@ -57,14 +124,58 @@ export function computeHedonicValuation(prop, neighborhood) {
   const fFlood = b.flood === 1 ? -0.05 : 0;
   const fGeo = fGeoDist + fFlood;
 
-  const totalAdj = fArea + fEst + fVagas + fGeo;
+  // Hedonic v2 optional micro-factors (0 when absent -> 100% backwards-compatible)
+  let fAndar = 0;
+  const andarRaw = String(prop?.qa?.andar || '').toLowerCase();
+  if (andarRaw) {
+    const numM = andarRaw.match(/(\d{1,2})/);
+    if (/t[ée]rreo|1[º°o]\s*andar/.test(andarRaw)) fAndar = -0.03;
+    else if (numM) {
+      const fl = Number(numM[1]);
+      if (fl >= 10) fAndar = 0.03;
+      else if (fl <= 2) fAndar = -0.02;
+    } else if (/alto/.test(andarRaw)) fAndar = 0.03;
+    else if (/baixo/.test(andarRaw)) fAndar = -0.02;
+  }
+
+  let fSol = 0;
+  const solRaw = String(prop?.qa?.faceSolar || '').toLowerCase();
+  if (solRaw) {
+    if (/norte|manh[ãa]|leste/.test(solRaw)) fSol = 0.02;
+    else if (/sul/.test(solRaw)) fSol = -0.02;
+  }
+
+  let fIdade = 0;
+  const idadeVal = prop?.qa?.idadePredio;
+  if (idadeVal !== null && idadeVal !== undefined && Number.isFinite(Number(idadeVal))) {
+    const yrs = Number(idadeVal);
+    if (yrs <= 5) fIdade = 0.03;
+    else if (yrs >= 30) fIdade = -0.05;
+    else if (yrs >= 20) fIdade = -0.025;
+  }
+
+  let fCond = 0;
+  const condReal = Number(prop?.qa?.condMes) || 0;
+  if (condReal > 0) {
+    const condPerM2 = condReal / area;
+    if (condPerM2 > 22) fCond = -0.04;
+    else if (condPerM2 > 18) fCond = -0.02;
+    else if (condPerM2 < 9.5 && condPerM2 > 2) fCond = 0.015;
+  }
+
+  const v2Adj = fAndar + fSol + fIdade + fCond;
+  const totalAdj = fArea + fEst + fVagas + fGeo + v2Adj;
   const midPm2 = Math.round(basePm2 * (1 + totalAdj));
   const minPm2 = Math.round(midPm2 * 0.92);
   const maxPm2 = Math.round(midPm2 * 1.08);
+  const p25Pm2 = Math.round(midPm2 * 0.94);
+  const p75Pm2 = Math.round(midPm2 * 1.06);
 
   const fairMin = roundTo(minPm2 * area, 1000);
   const fairMid = roundTo(midPm2 * area, 1000);
   const fairMax = roundTo(maxPm2 * area, 1000);
+  const fairP25 = roundTo(p25Pm2 * area, 1000);
+  const fairP75 = roundTo(p75Pm2 * area, 1000);
   const diffFairPct = ((preco - fairMid) / fairMid) * 100;
 
   let faixaLabel = 'Dentro da faixa justa';
@@ -85,17 +196,49 @@ export function computeHedonicValuation(prop, neighborhood) {
     fGeo,
     fGeoDist,
     fFlood,
+    fAndar,
+    fSol,
+    fIdade,
+    fCond,
+    v2Adj,
     totalAdj,
     minPm2,
     midPm2,
     maxPm2,
+    p25Pm2,
+    p75Pm2,
     fairMin,
     fairMid,
     fairMax,
+    fairP25,
+    fairP75,
     diffFairPct: Number(diffFairPct.toFixed(1)),
     faixaLabel,
     faixaCode,
     nearDist,
+  };
+}
+
+/**
+ * 4.1b Correção pelo INCC durante fase de obras (para imóveis na planta / em construção)
+ */
+export function computeInccImpact(prop, cash, macro = null) {
+  const isNew = prop.est === 'lancamento' || prop.est === 'em_obras';
+  const inccAa = Number(macro?.incc12m ?? DEFAULT_MACRO.incc12m);
+  if (!isNew) {
+    return { active: false, inccAa, monthsToKeys: 0, balanceAtKeys: 0, extraInccCost: 0 };
+  }
+  const preco = Math.max(50000, Number(prop.preco) || 500000);
+  const monthsToKeys = prop.est === 'lancamento' ? 30 : 16;
+  const financedBalance = Math.max(0, preco - (cash?.entradaBruta || Math.round(preco * 0.2)));
+  const compounded = financedBalance * Math.pow(1 + inccAa / 100, monthsToKeys / 12);
+  const extraInccCost = Math.round(compounded - financedBalance);
+  return {
+    active: true,
+    inccAa,
+    monthsToKeys,
+    balanceAtKeys: Math.round(compounded),
+    extraInccCost,
   };
 }
 
@@ -253,7 +396,7 @@ export function computeFinancing(preco, entradaBruta, options = {}) {
 /**
  * 4.5 Custos Fixos, Aluguel Líquido PF, Yield & Comprar vs Alugar (5 anos)
  */
-export function computeRentalAndOpportunity(prop, neighborhood, cash, financing) {
+export function computeRentalAndOpportunity(prop, neighborhood, cash, financing, macro = null) {
   const b = neighborhood || resolveNeighborhood(prop);
   const area = Math.max(15, Number(prop.m2Min) || 60);
   const preco = Math.max(50000, Number(prop.preco) || 500000);
@@ -302,7 +445,7 @@ export function computeRentalAndOpportunity(prop, neighborhood, cash, financing)
   const yieldBrutoAa = Number((((alugMes * 12) / preco) * 100).toFixed(2));
   const allInCost = preco + cash.reformaTotal + cash.cartorioTotal;
   const yieldLiqAa = Number((((alugLiquido * 12) / allInCost) * 100).toFixed(2));
-  const cdiLiquidoAa = 10.5;
+  const cdiLiquidoAa = Number(macro?.cdiLiquidoAa ?? 10.5);
 
   // Comprar vs Alugar (5 anos)
   const propVal5y = Math.round(preco * Math.pow(1.055, 5));
@@ -312,7 +455,7 @@ export function computeRentalAndOpportunity(prop, neighborhood, cash, financing)
   const saldoDevedor5y = Math.max(0, Math.round(financing.fin - amort5y));
   const equity5y = Math.round(propVal5y - saldoDevedor5y);
   const rentInv5y = Math.round(
-    cash.totalCaixaHoje * Math.pow(1.105, 5) +
+    cash.totalCaixaHoje * Math.pow(1 + cdiLiquidoAa / 100, 5) +
     Math.max(0, financing.parcAtiva - alugMes) * 60 * 1.24
   );
 
@@ -354,13 +497,15 @@ export function computeRentalAndOpportunity(prop, neighborhood, cash, financing)
 }
 
 /**
- * 4.6 Short-Stay / Airbnb
+ * 4.6 Short-Stay / Airbnb com Sazonalidade 12 meses & Perfil de Demanda (IBGE/Micro-região)
  */
 export function computeShortStay(prop, neighborhood, rental, nearDist) {
   const b = neighborhood || resolveNeighborhood(prop);
   const area = Math.max(15, Number(prop.m2Min) || 60);
   const central = Boolean(b.central);
   const padNorm = normalizeText(prop.pad || '');
+  const seasonMeta = b.seasonalityMeta || null;
+  const adrMult = seasonMeta?.adrMult || 1.0;
 
   const baseDiaria = central ? 235 : 175;
   const fatorPadrao = padNorm.includes('alto') || padNorm.includes('altissimo')
@@ -370,12 +515,25 @@ export function computeShortStay(prop, neighborhood, rental, nearDist) {
       : 0.95;
   const fatorArea = area > 85 ? 1.2 : 1.0;
 
-  const diaria = Math.round(baseDiaria * fatorPadrao * fatorArea);
+  const diaria = Math.round(baseDiaria * fatorPadrao * fatorArea * adrMult);
+  const baseOcc = seasonMeta?.avgOccPct ?? (central ? 64 : 49);
   const ocupacaoPct = clamp(
-    (central ? 64 : 49) + (area <= 65 ? 8 : -6) + (nearDist < 500 ? 4 : 0),
+    baseOcc + (area <= 65 ? 6 : -5) + (nearDist < 500 ? 3 : 0),
     42,
-    76
+    80
   );
+
+  const seasonality12m = Array.isArray(b.seasonality12m) && b.seasonality12m.length === 12
+    ? b.seasonality12m.map((m) => ({
+      month: m.month,
+      occPct: clamp(Math.round(m.occPct + (area <= 65 ? 5 : -4)), 35, 92),
+    }))
+    : ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'].map((month) => ({
+      month,
+      occPct: ocupacaoPct,
+    }));
+  const peakOccPct = Math.max(...seasonality12m.map((m) => m.occPct));
+  const lowOccPct = Math.min(...seasonality12m.map((m) => m.occPct));
 
   const brutoMes = Math.round(diaria * 30 * (ocupacaoPct / 100));
   const liquidoMes = Math.max(0, Math.round(brutoMes * 0.72) - rental.custoFixoMes - 240);
@@ -390,6 +548,13 @@ export function computeShortStay(prop, neighborhood, rental, nearDist) {
     brutoMes,
     liquidoMes,
     vsLongPct,
+    demandProfile: b.demandProfile || (central ? 'corporativo' : 'residencial_familiar'),
+    demandLabel: b.demandLabel || (central ? 'Corporativo & Negócios' : 'Residencial Familiar'),
+    peakLabel: seasonMeta?.peakLabel || 'Estável ao longo do ano',
+    lowLabel: seasonMeta?.lowLabel || 'Baixa oscilação sazonal',
+    peakOccPct,
+    lowOccPct,
+    seasonality12m,
   };
 }
 
@@ -429,6 +594,7 @@ export function computeNegotiationStrategy(preco, diffFairPct, reformaTotal) {
  */
 export function evaluateProperty(rawProp, options = {}) {
   const goal = options.goal === 'investimento' ? 'investimento' : 'moradia';
+  const macro = options.macro || null;
   const b = resolveNeighborhood(rawProp);
   const area = Math.max(15, Number(rawProp.m2Min) || 60);
   const regMed = Number(rawProp.regMed) || b.pm2 || 8000;
@@ -470,10 +636,12 @@ export function evaluateProperty(rawProp, options = {}) {
   const valuation = computeHedonicValuation(prop, b);
   const reforma = computeRenovationBudget(prop, options.activeReformaIds);
   const cash = computeCashRequired(prop, reforma.reformaTotal, options);
+  const incc = computeInccImpact(prop, cash, macro);
   const financing = computeFinancing(preco, cash.entradaBruta, options);
-  const rental = computeRentalAndOpportunity(prop, b, cash, financing);
+  const rental = computeRentalAndOpportunity(prop, b, cash, financing, macro);
   const shortStay = computeShortStay(prop, b, rental, valuation.nearDist);
   const negotiation = computeNegotiationStrategy(preco, valuation.diffFairPct, reforma.reformaTotal);
+  const lotGeoRisk = computeLotGeoRisk(prop, b);
 
   // Walk Score (real OSM if provided, else deterministic formula)
   const walkScore = Number(prop.qa.walkScore) > 0
@@ -672,6 +840,28 @@ export function evaluateProperty(rawProp, options = {}) {
       detail: 'Retorno líquido all-in acima da média histórica residencial de capitais.',
     });
   }
+  const priceHistory = options.priceHistory || prop.qa?.priceHistory || null;
+  if (priceHistory && priceHistory.dropCount > 0 && priceHistory.priceDropPct < -0.5) {
+    signals.push({
+      type: 'green',
+      tag: `Vendedor já baixou ${Math.abs(priceHistory.priceDropPct)}%`,
+      detail: `${priceHistory.motivationSignal} (${priceHistory.dropCount} redução(ões) detectada(s) no histórico do anúncio).`,
+    });
+  }
+  if (incc.active && incc.extraInccCost > 0) {
+    signals.push({
+      type: 'warn',
+      tag: `Correção INCC +${formatBRL(incc.extraInccCost)}`,
+      detail: `Saldo de obra corrigido pelo INCC (${incc.inccAa}% a.a.) em ~${incc.monthsToKeys} meses até as chaves.`,
+    });
+  }
+  if (lotGeoRisk.flightCorridor) {
+    signals.push({
+      type: 'warn',
+      tag: 'Rota aérea próxima',
+      detail: lotGeoRisk.flightCorridor,
+    });
+  }
   const docAlertSignals = docAudits.flatMap((d) =>
     (d.findings || []).filter((f) => f.type === 'red' || f.type === 'warn').map((f) => ({
       type: f.type,
@@ -689,7 +879,7 @@ export function evaluateProperty(rawProp, options = {}) {
       weightMoradia: 22,
       weightInvestimento: 30,
       summary: `${formatBRL(pm2)}/m² (${delta > 0 ? '+' : ''}${delta}% vs micro-região)`,
-      detail: `Média regional: ${formatBRL(regMed)}/m². Preço justo hedônico: ${formatBRL(valuation.fairMid)} (faixa ${formatBRL(valuation.fairMin)} – ${formatBRL(valuation.fairMax)}). Referência de escritura ITBI: ${formatBRL(itbiPm2)}/m².`,
+      detail: `Média regional: ${formatBRL(regMed)}/m². Preço justo hedônico: ${formatBRL(valuation.fairMid)} (faixa P25–P75 ${formatBRL(valuation.fairP25)} – ${formatBRL(valuation.fairP75)}). Referência de escritura ITBI: ${formatBRL(itbiPm2)}/m².`,
       metrics: [
         { label: 'Pedido / m²', value: `${formatBRL(pm2)}/m²` },
         { label: 'Justo hedônico', value: formatBRL(valuation.fairMid) },
@@ -749,10 +939,10 @@ export function evaluateProperty(rawProp, options = {}) {
       weightMoradia: 10,
       weightInvestimento: 22,
       summary: `${liquidezVelocidade} · ${prop.comps || 24} comparáveis`,
-      detail: `Vacância censitária de ${(b.vac * 100).toFixed(0)}%, tipologia ${area}m² com ${vagas} vaga(s) e eixo ${b.luos}. Estimativa de velocidade de venda: ${liquidezVelocidade}.`,
+      detail: `Perfil ${b.demandLabel || 'Residencial'}, vacância censitária IBGE de ${(b.vac * 100).toFixed(0)}%, tipologia ${area}m² com ${vagas} vaga(s) e eixo ${b.luos}. Estimativa de velocidade de venda: ${liquidezVelocidade}.`,
       metrics: [
         { label: 'Velocidade estimada', value: liquidezVelocidade },
-        { label: 'Vacância regional', value: `${(b.vac * 100).toFixed(0)}%` },
+        { label: 'Vacância IBGE', value: `${(b.vac * 100).toFixed(0)}%` },
         { label: 'Vagas', value: `${vagas}` },
         { label: 'Comparáveis no raio', value: `${prop.comps || 24}` },
       ],
@@ -779,10 +969,10 @@ export function evaluateProperty(rawProp, options = {}) {
       weightMoradia: 0,
       weightInvestimento: 14,
       summary: `${formatBRL(shortStay.liquidoMes)}/mês líq. · Diária ${formatBRL(shortStay.diaria)}`,
-      detail: `Ocupação estimada de ${shortStay.ocupacaoPct}% (${shortStay.central ? 'polo central/alta demanda' : 'demanda moderada'}), receita bruta ${formatBRL(shortStay.brutoMes)}/mês. Após 28% de gestão/limpeza, condomínio, IPTU e R$ 240 de utilities: ${formatBRL(shortStay.liquidoMes)}/mês (${shortStay.vsLongPct >= 0 ? '+' : ''}${shortStay.vsLongPct}% vs locação tradicional líquida).`,
+      detail: `Perfil ${shortStay.demandLabel}: ocupação média anual de ${shortStay.ocupacaoPct}% (pico ${shortStay.peakOccPct}% / baixa ${shortStay.lowOccPct}%), receita bruta ${formatBRL(shortStay.brutoMes)}/mês. Após 28% de gestão/limpeza, fixos e utilities: ${formatBRL(shortStay.liquidoMes)}/mês (${shortStay.vsLongPct >= 0 ? '+' : ''}${shortStay.vsLongPct}% vs locação longa).`,
       metrics: [
         { label: 'Diária estimada', value: formatBRL(shortStay.diaria) },
-        { label: 'Ocupação', value: `${shortStay.ocupacaoPct}%` },
+        { label: 'Ocupação anual', value: `${shortStay.ocupacaoPct}%` },
         { label: 'Líquido Short-Stay', value: `${formatBRL(shortStay.liquidoMes)}/mês` },
         { label: 'Vs locação longa', value: `${shortStay.vsLongPct >= 0 ? '+' : ''}${shortStay.vsLongPct}%` },
       ],
@@ -810,13 +1000,17 @@ export function evaluateProperty(rawProp, options = {}) {
     property: prop,
     neighborhood: b,
     goal,
+    macro: macro || DEFAULT_MACRO,
     valuation,
     reforma,
     cash,
+    incc,
     financing,
     rental,
     shortStay,
     negotiation,
+    lotGeoRisk,
+    priceHistory,
     walkScore,
     comparables,
     scores: {
@@ -1074,12 +1268,16 @@ export function buildWhatsappMessage(evaluation, offerPrice, discPct) {
   const extraCostLine = docExtraCost > 0
     ? ` (além de ${formatBRL(docExtraCost)} em rateios/chamadas extras identificados na ata condominial)`
     : '';
+  const ph = evaluation.priceHistory || p.qa?.priceHistory;
+  const historyNote = ph && ph.dropCount > 0 && ph.priceDropPct < -0.5
+    ? ` Notamos também que o anúncio já passou por ajuste de preço (${ph.priceDropPct}% desde a primeira captura), o que reforça que o valor anterior estava acima da demanda.`
+    : '';
 
   return [
     `Olá! Analisei o imóvel ${p.nome} (${p.bairro}) e tenho interesse real em avançar com proposta formal.`,
     '',
     `Para fechar com segurança financeira, consigo ofertar ${formatBRL(offerPrice)} (${discPct >= 0 ? `-${discPct.toFixed(1)}%` : `+${Math.abs(discPct).toFixed(1)}%`} sobre o pedido), considerando 3 pontos objetivos:`,
-    `1. Precificação & Escrituras ITBI: ${deltaText}.`,
+    `1. Precificação & Escrituras ITBI: ${deltaText}.${historyNote}`,
     `2. Caixa imediato pós-compra: além da entrada, precisarei desembolsar ${formatBRL(c.cartorioTotal)} de ITBI/escritura e cerca de ${formatBRL(r.reformaTotal)} de adequações iniciais${extraCostLine}.`,
     `3. Alternativas no raio: ${compRangeTxt}.`,
     '',

@@ -327,3 +327,74 @@ def test_png_og_dimensions_executive_pdf_dossier_and_postgres_helpers(tmp_path):
     assert "VEREDITO" in extracted
     assert "Pinheiros" in extracted
     assert "1.055.000" in extracted
+
+
+def test_v3_macro_price_history_itbi_cleaning_and_lot_georisk(tmp_path):
+    from backend.osm import build_lot_geo_risk
+
+    server.db = VereditoDB(tmp_path / "v5_data_layer.db")
+    client = TestClient(server.app)
+
+    # 1. Live/fallback BCB macro endpoint + 24h DB cache
+    m_res = client.get("/api/macro")
+    assert m_res.status_code == 200
+    m = m_res.json()
+    assert m["ok"] is True
+    assert 2.0 <= m["selicAa"] <= 30.0
+    assert 2.0 <= m["cdiLiquidoAa"] <= 30.0
+    assert m["incc12m"] > 0
+    assert len(m["bankRates"]) >= 4
+
+    # 2. Price snapshots & seller motivation tracking
+    from backend.extractor import clean_url as _clean_url
+    test_url = "https://www.quintoandar.com.br/imovel/987654321/comprar"
+    cleaned_test_url = _clean_url(test_url)
+    t0 = 1760000000
+    server.db.record_price_snapshot(cleaned_test_url, 1250000, 1100, captured_at=t0)
+    server.db.record_price_snapshot(cleaned_test_url, 1190000, 1100, captured_at=t0 + 12 * 86400)
+    server.db.record_price_snapshot(cleaned_test_url, 1150000, 1100, captured_at=t0 + 25 * 86400)
+
+    ph_res = client.get(f"/api/price-history?url={test_url}")
+    assert ph_res.status_code == 200
+    ph = ph_res.json()
+    assert ph["ok"] is True
+    assert ph["count"] == 3
+    assert ph["dropCount"] == 2
+    assert ph["daysTracked"] == 25
+    assert ph["priceDropPct"] == -8.0
+
+    # 3. ITBI CSV statistical cleaning (non-residential + fraction < 95% + IQR outlier) + P25/P75
+    dirty_csv = (
+        "Logradouro;Bairro;Valor de Transação;Área Construída;Proporção Transmitida;Uso;Data\n"
+        "Rua Mourato Coelho;Pinheiros;920.000,00;64;100;Residencial;2026-09\n"
+        "Rua Mourato Coelho;Pinheiros;940.000,00;65;100;Apartamento;2026-09\n"
+        "Rua Mourato Coelho;Pinheiros;960.000,00;66;100;Apartamento;2026-09\n"
+        "Rua Mourato Coelho;Pinheiros;910.000,00;63;100;Apartamento;2026-08\n"
+        "Rua Mourato Coelho;Pinheiros;950.000,00;65;100;Apartamento;2026-08\n"
+        "Rua Mourato Coelho;Pinheiros;930.000,00;64;100;Apartamento;2026-08\n"
+        "Rua Mourato Coelho;Pinheiros;2.900.000,00;60;100;Apartamento;2026-09\n"
+        "Rua Mourato Coelho;Pinheiros;500.000,00;64;50;Apartamento;2026-09\n"
+        "Rua Mourato Coelho;Pinheiros;1.200.000,00;80;100;Loja Comercial;2026-09\n"
+    ).encode("utf-8")
+    imp = client.post(
+        "/api/itbi/import-csv",
+        files={"file": ("itbi_dirty.csv", dirty_csv, "text/csv")},
+        data={"defaultCity": "São Paulo"},
+    )
+    assert imp.status_code == 200
+    imp_body = imp.json()
+    assert imp_body["imported"] == 6
+    assert imp_body["filteredNonResidential"] == 1
+    assert imp_body["filteredPartialFraction"] == 1
+    assert imp_body["filteredOutliers"] == 1
+
+    hm = client.get("/api/itbi/heatmap?slug=pinheiros-sp").json()
+    assert hm["p25ItbiPm2"] <= hm["medianItbiPm2"] <= hm["p75ItbiPm2"]
+    assert len(hm["series24m"]) == 6
+
+    # 4. Lot-level geo-risk helper (flight corridor + arterial noise + ZEU verticalization)
+    geo = build_lot_geo_risk({"slug": "moema-sp", "luos": "ZEU", "flood": 0}, nearest_arterial_m=45, waterway_near=None)
+    assert geo["noiseLevel"] == "alto"
+    assert geo["verticalizationRisk"] == "alto"
+    assert "Congonhas" in (geo["flightCorridor"] or "")
+

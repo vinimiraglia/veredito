@@ -1508,11 +1508,213 @@ main, section, header { position: relative; z-index: 2; }
   font-size: 12.5px;
 }
 
+/* ==========================================================================
+   V3 DATA LAYER: BCB MACRO, INCC, LOT GEO-RISK, IBGE 2022, SEASONALITY, ITBI 24M
+   ========================================================================== */
+.macro-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(56, 130, 180, 0.16);
+}
+.macro-strip > div { display: flex; flex-direction: column; gap: 2px; }
+.macro-strip span { font-size: 11px; color: var(--muted-fg); font-weight: 500; }
+.macro-strip strong { font-size: 13.5px; color: var(--fg); font-variant-numeric: tabular-nums; }
+
+.bank-rates-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.bank-rate-chip {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(20, 28, 21, 0.11);
+  background: rgba(255, 255, 255, 0.84);
+  color: var(--fg);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.bank-rate-chip:hover, .bank-rate-chip.is-active {
+  border-color: var(--primary);
+  background: rgba(223, 242, 220, 0.88);
+  color: var(--primary-deep);
+}
+
+.incc-callout {
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: rgba(254, 245, 224, 0.86);
+  border: 1px solid rgba(217, 138, 28, 0.28);
+  font-size: 12.5px;
+  color: #6b4108;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.georisk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.georisk-pill {
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(20, 28, 21, 0.08);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.georisk-pill span { color: var(--muted-fg); font-size: 11px; }
+.georisk-pill strong { color: var(--fg); font-size: 12.5px; }
+.georisk-pill.is-warn { background: rgba(254, 244, 222, 0.86); border-color: rgba(217, 138, 28, 0.28); }
+.georisk-pill.is-warn strong { color: #8a5006; }
+.georisk-pill.is-ok { background: rgba(232, 246, 232, 0.82); border-color: rgba(59, 141, 66, 0.22); }
+.georisk-pill.is-ok strong { color: var(--primary-deep); }
+
+.ibge-box {
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(248, 245, 236, 0.78);
+  border: 1px solid rgba(20, 28, 21, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ibge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-fg);
+}
+.ibge-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.season-box {
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.80);
+  border: 1px solid rgba(56, 130, 180, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.season-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted-fg);
+  font-weight: 600;
+}
+.season-bars {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 4px;
+  align-items: end;
+  height: 54px;
+}
+.season-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  height: 100%;
+}
+.season-bar {
+  width: 100%;
+  border-radius: 5px 5px 2px 2px;
+  background: rgba(56, 130, 180, 0.38);
+  transition: height 0.2s ease;
+}
+.season-bar.is-peak { background: var(--primary); }
+.season-col span { font-size: 9.5px; color: var(--muted-fg); font-weight: 600; }
+
+.price-history-banner {
+  padding: 11px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(59, 141, 66, 0.24);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.itbi-stats-strip {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+.itbi-quartiles-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.itbi-spark24 {
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(20, 28, 21, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.itbi-spark24-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted-fg);
+}
+.itbi-spark24-bars {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  align-items: end;
+  height: 44px;
+}
+.itbi-spark24-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  height: 100%;
+}
+.itbi-spark24-bar {
+  width: 100%;
+  border-radius: 5px 5px 2px 2px;
+  background: rgba(59, 141, 66, 0.34);
+}
+.itbi-spark24-bar.is-latest { background: var(--primary); }
+.itbi-spark24-col span { font-size: 9.5px; color: var(--muted-fg); font-weight: 600; }
+
 @media (max-width: 980px) {
-  .home-bento-top, .topics-grid, .pocket-grid, .paste-modal-grid { grid-template-columns: 1fr; }
+  .home-bento-top, .topics-grid, .pocket-grid, .paste-modal-grid, .itbi-stats-strip { grid-template-columns: 1fr; }
   .catalog-grid { grid-template-columns: repeat(2, 1fr); }
   .inline-edit-grid { grid-template-columns: repeat(3, 1fr); }
-  .sim-kpis, .heatmap-hud-metrics { grid-template-columns: repeat(2, 1fr); }
+  .sim-kpis, .heatmap-hud-metrics, .macro-strip { grid-template-columns: repeat(2, 1fr); }
+  .itbi-quartiles-row { grid-template-columns: 1fr; }
   .rounds-grid { grid-template-columns: 1fr; }
 }
 

@@ -148,6 +148,22 @@ export function parseListingText(rawText = '', baseProperty = null, visualHints 
     hasGas = false;
   }
 
+  let anoConstrucao = null;
+  let idadePredio = null;
+  const yearMatch = text.match(/(?:constru[íi]do\s+em|ano\s+(?:de\s+)?constru[çc][ãa]o|pr[ée]dio\s+de|entregue\s+em)\s*[:\-–]?\s*(19[5-9]\d|20[0-2]\d)\b/i);
+  if (yearMatch) {
+    anoConstrucao = Number(yearMatch[1]);
+    idadePredio = Math.max(0, 2026 - anoConstrucao);
+  } else {
+    const ageMatch = text.match(/pr[ée]dio\s+(?:com\s+)?(\d{1,2})\s+anos|idade\s+(?:do\s+)?(?:im[óo]vel|pr[ée]dio)\s*[:\-–]?\s*(\d{1,2})\s+anos/i);
+    if (ageMatch) {
+      idadePredio = Number(ageMatch[1] || ageMatch[2]);
+      anoConstrucao = Math.max(1950, 2026 - idadePredio);
+    }
+  }
+
+  const hasLazer = /\b(lazer\s+completo|piscina|academia|sal[ãa]o\s+de\s+festas|churrasqueira|coworking|quadra)\b/i.test(lower);
+
   let est = baseProperty?.est || 'pronto';
   if (/lan[çc]amento|na\s+planta|pr[ée]-lan[çc]amento/i.test(lower)) est = 'lancamento';
   else if (/em\s+obras|entrega\s+prevista\s+(?:para\s+)?202[6-9]|em\s+constru[çc][ãa]o/i.test(lower)) est = 'em_obras';
@@ -326,6 +342,9 @@ export function parseListingText(rawText = '', baseProperty = null, visualHints 
       hasGas: hasGas !== null ? hasGas : (baseProperty?.qa?.hasGas ?? null),
       andar: andar || baseProperty?.qa?.andar || null,
       faceSolar: faceSolar || baseProperty?.qa?.faceSolar || null,
+      anoConstrucao: anoConstrucao ?? baseProperty?.qa?.anoConstrucao ?? null,
+      idadePredio: idadePredio ?? baseProperty?.qa?.idadePredio ?? null,
+      hasLazer: hasLazer || Boolean(baseProperty?.qa?.hasLazer),
       itbiRate,
       walkScore: baseProperty?.qa?.walkScore || 0,
       osmSource: baseProperty?.qa?.osmSource || 'regional_gis',
@@ -361,6 +380,9 @@ export function parseListingText(rawText = '', baseProperty = null, visualHints 
       andar,
       faceSolar,
       hasGas,
+      anoConstrucao,
+      idadePredio,
+      hasLazer,
       cep: cepFormatted,
       neighborhood: bench.name,
       cidade: bench.cidade,

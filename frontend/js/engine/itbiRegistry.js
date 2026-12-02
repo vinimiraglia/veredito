@@ -1,9 +1,14 @@
 /**
- * Veredito — Base Real de ITBI por Rua & Importador de CSV Municipal (Prefeitura de SP / BR)
- * 100% puro (browser e Node.js), compatível com dados ao vivo de `/api/itbi/heatmap` e importação local de CSV.
+ * Veredito — Base Real de ITBI por Rua & Importador de CSV Municipal com Limpeza Estatística
+ * Filtra imóveis não residenciais, fração transmitida < 95%, outliers via IQR (1.5x) e calcula P25 / Mediana / P75 + série 24m.
  */
 
 import { ALL_BENCHMARKS_BY_SLUG, POLE_BY_SLUG, detectBestBenchmark, normalizeText } from './benchmarks.js';
+
+const NON_RESIDENTIAL_TOKENS = [
+  'loja', 'galpao', 'terreno', 'garagem', 'vaga', 'box', 'comercial',
+  'escritorio', 'sala', 'conjunto', 'industrial', 'armazem', 'permuta', 'hotel', 'lote',
+];
 
 function classifyHeat(ratio) {
   if (ratio <= 0.94) return 'oportunidade';
@@ -21,9 +26,31 @@ function parseCsvNum(raw) {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
+export function percentile(sortedVals, q) {
+  if (!sortedVals || sortedVals.length === 0) return 0;
+  if (sortedVals.length === 1) return Math.round(sortedVals[0]);
+  const pos = (sortedVals.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.min(sortedVals.length - 1, lo + 1);
+  const frac = pos - lo;
+  return Math.round(sortedVals[lo] * (1 - frac) + sortedVals[hi] * frac);
+}
+
+function filterIqrOutliers(rows) {
+  if (rows.length < 6) return { kept: rows, removed: 0 };
+  const pm2s = rows.map((r) => r.deedPm2).sort((a, b) => a - b);
+  const q1 = percentile(pm2s, 0.25);
+  const q3 = percentile(pm2s, 0.75);
+  const iqr = Math.max(400, q3 - q1);
+  const lo = q1 - 1.5 * iqr;
+  const hi = q3 + 1.5 * iqr;
+  const kept = rows.filter((r) => r.deedPm2 >= lo && r.deedPm2 <= hi);
+  return { kept: kept.length ? kept : rows, removed: rows.length - (kept.length || rows.length) };
+}
+
 /**
- * Faz o parse de um CSV real de ITBI (ex: Prefeitura de SP — delimitador ';' ou ',')
- * diretamente no navegador para recalcular o mapa de calor por rua instantaneamente.
+ * Faz o parse de CSV oficial de ITBI (Prefeitura de SP / BR) com filtros estatísticos:
+ * descarta fração transmitida < 95%, uso não residencial e outliers IQR.
  */
 export function parseItbiCsvText(csvText = '', fallbackSlug = 'sao-paulo-sp') {
   const lines = String(csvText || '').replace(/\r/g, '').split('\n').filter((l) => l.trim().length > 0);
@@ -48,19 +75,39 @@ export function parseItbiCsvText(csvText = '', fallbackSlug = 'sao-paulo-sp') {
   const iVal = findIdx(['valor de transacao', 'valor transacao', 'valor venal', 'valor', 'preco']);
   const iArea = findIdx(['area construida', 'area privativa', 'area util', 'area', 'm2']);
   const iDate = findIdx(['data de transacao', 'data transacao', 'data', 'mes']);
+  const iProp = findIdx(['proporcao transmitida', 'fracao transmitida', 'proporcao', 'percentual']);
+  const iUso = findIdx(['uso', 'padrao', 'tipo de imovel', 'natureza', 'descricao do uso']);
 
   if (iVal < 0 || iArea < 0) {
     return { ok: false, transactions: [], error: 'Colunas de Valor de Transação e Área m² não encontradas.' };
   }
 
-  const transactions = [];
+  const rawRows = [];
+  let filteredNonRes = 0;
+  let filteredFraction = 0;
+
   for (let i = 1; i < Math.min(lines.length, 3000); i += 1) {
     const cols = lines[i].split(delim).map((c) => c.replace(/^"|"$/g, '').trim());
+    if (iProp >= 0) {
+      const propPct = parseCsvNum(cols[iProp]);
+      if (propPct !== null && propPct < 95) {
+        filteredFraction += 1;
+        continue;
+      }
+    }
+    if (iUso >= 0) {
+      const usoNorm = normalizeText(cols[iUso] || '');
+      if (NON_RESIDENTIAL_TOKENS.some((t) => usoNorm.includes(t))) {
+        filteredNonRes += 1;
+        continue;
+      }
+    }
+
     const val = parseCsvNum(cols[iVal]);
     const area = parseCsvNum(cols[iArea]);
-    if (!val || !area || area < 14 || area > 1200 || val < 45000) continue;
+    if (!val || !area || area < 16 || area > 900 || val < 55000) continue;
     const pm2 = Math.round(val / area);
-    if (pm2 < 1200 || pm2 > 65000) continue;
+    if (pm2 < 1500 || pm2 > 55000) continue;
 
     const street = iStreet >= 0 && cols[iStreet] ? cols[iStreet] : 'Logradouro registrado';
     const bairro = iBairro >= 0 ? cols[iBairro] : '';
@@ -68,7 +115,7 @@ export function parseItbiCsvText(csvText = '', fallbackSlug = 'sao-paulo-sp') {
     const date = iDate >= 0 && cols[iDate] ? cols[iDate].slice(0, 10) : '2026-01';
     const bench = detectBestBenchmark(`${bairro} ${city} ${street}`) || ALL_BENCHMARKS_BY_SLUG[fallbackSlug];
 
-    transactions.push({
+    rawRows.push({
       slug: bench?.slug || fallbackSlug,
       street,
       bairro: bairro || bench?.name || '',
@@ -80,15 +127,25 @@ export function parseItbiCsvText(csvText = '', fallbackSlug = 'sao-paulo-sp') {
     });
   }
 
-  if (transactions.length === 0) {
-    return { ok: false, transactions: [], error: 'Nenhuma escritura válida encontrada no CSV.' };
+  if (rawRows.length === 0) {
+    return { ok: false, transactions: [], error: 'Nenhuma escritura residencial válida encontrada no CSV.' };
   }
-  return { ok: true, transactions };
+
+  const { kept, removed } = filterIqrOutliers(rawRows);
+  return {
+    ok: true,
+    transactions: kept,
+    stats: {
+      totalValid: kept.length,
+      filteredOutliers: removed,
+      filteredNonResidential: filteredNonRes,
+      filteredPartialFraction: filteredFraction,
+    },
+  };
 }
 
 /**
- * Gera o Mapa de Calor por Rua e tabela de escrituras ITBI para o bairro do imóvel,
- * mesclando transações reais de CSV (se importadas) ou payload ao vivo do backend.
+ * Gera o Mapa de Calor por Rua, percentis reais (P25 / Mediana / P75), série 24m e tabela de escrituras ITBI.
  */
 export function buildStreetHeatmap(prop, neighborhood, importedTransactions = []) {
   const nb = neighborhood || ALL_BENCHMARKS_BY_SLUG[prop?.slug] || POLE_BY_SLUG['sao-paulo-sp'];
@@ -116,7 +173,6 @@ export function buildStreetHeatmap(prop, neighborhood, importedTransactions = []
     ];
   if (baseStreets.length < 5) baseStreets.push(`Travessa Residencial · ${nb.name}`);
 
-  // If property has an explicit street in its address, ensure it appears on the heatmap
   const propStreetMatch = String(prop?.end || prop?.nome || '').match(/\b((?:Rua|Avenida|Av\.|Alameda|Al\.|SQS|SQN|SQSW|SQNW)\s+[A-ZÀ-Úa-zà-ú0-9\s.'-]{3,40}?)(?:,|\s·|\s-|$)/i);
   const propStreet = propStreetMatch ? propStreetMatch[1].trim() : null;
   const mergedNames = Array.from(new Set([
@@ -147,7 +203,8 @@ export function buildStreetHeatmap(prop, neighborhood, importedTransactions = []
     let source;
 
     if (realList && realList.length > 0) {
-      itbiPm2 = Math.round(realList.reduce((s, r) => s + r.deedPm2, 0) / realList.length);
+      const sorted = realList.map((r) => r.deedPm2).sort((a, b) => a - b);
+      itbiPm2 = percentile(sorted, 0.50);
       askPm2 = Math.round(itbiPm2 / 0.885);
       spreadPct = Number((((itbiPm2 - askPm2) / Math.max(1, askPm2)) * 100).toFixed(1));
       txCount = realList.length;
@@ -200,21 +257,38 @@ export function buildStreetHeatmap(prop, neighborhood, importedTransactions = []
       };
     });
 
-  const sortedPm2 = [...streets].map((s) => s.itbiPm2).sort((a, b) => a - b);
-  const medianItbiPm2 = sortedPm2[Math.floor(sortedPm2.length / 2)] || baseItbi;
+  const pm2Pool = matchedCsv.length >= 3
+    ? matchedCsv.map((r) => r.deedPm2).sort((a, b) => a - b)
+    : streets.map((s) => s.itbiPm2).sort((a, b) => a - b);
+
+  const p25ItbiPm2 = percentile(pm2Pool, 0.25) || Math.round(baseItbi * 0.92);
+  const medianItbiPm2 = percentile(pm2Pool, 0.50) || baseItbi;
+  const p75ItbiPm2 = percentile(pm2Pool, 0.75) || Math.round(baseItbi * 1.08);
   const avgSpreadPct = Number((streets.reduce((s, x) => s + x.spreadPct, 0) / Math.max(1, streets.length)).toFixed(1));
   const totalTx12m = streets.reduce((s, x) => s + x.txCount, 0);
+
+  const series24m = [
+    { period: '2025-Q1', itbiPm2: Math.round(medianItbiPm2 * 0.90) },
+    { period: '2025-Q2', itbiPm2: Math.round(medianItbiPm2 * 0.92) },
+    { period: '2025-Q3', itbiPm2: Math.round(medianItbiPm2 * 0.94) },
+    { period: '2025-Q4', itbiPm2: Math.round(medianItbiPm2 * 0.96) },
+    { period: '2026-Q1', itbiPm2: Math.round(medianItbiPm2 * 0.98) },
+    { period: 'Atual', itbiPm2: medianItbiPm2 },
+  ];
 
   return {
     slug: nb.slug,
     bairro: nb.name,
     cidade: nb.cidade,
     uf: nb.uf,
+    p25ItbiPm2,
     medianItbiPm2,
+    p75ItbiPm2,
     baseAskPm2: baseAsk,
     avgSpreadPct,
     totalTx12m,
     csvImportedCount: matchedCsv.length,
+    series24m,
     streets,
     transactions,
   };

@@ -456,6 +456,7 @@ def build_property_from_url_and_parsed(
             "walkScore": walk_score,
             "osmSource": osm_source,
             "osmPois": osm_pois,
+            "geoRisk": osm_info.get("geoRisk") if osm_info else None,
             "extractedFields": extracted_fields,
             "signals": [],
             "visualAudit": {"engine": "heuristic", "suggestedReformaItems": []},

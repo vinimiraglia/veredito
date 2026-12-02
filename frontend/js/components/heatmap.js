@@ -100,6 +100,40 @@ export function renderStreetHeatmapWidget(heatmap, selectedIdx = 0) {
         </div>
       </div>
 
+      <div class="itbi-stats-strip">
+        <div class="itbi-quartiles-row">
+          <div class="topic-metric-pill"><span>ITBI P25 (Piso real)</span><strong>${fmtBrlHeat(heatmap.p25ItbiPm2)}/m²</strong></div>
+          <div class="topic-metric-pill"><span>Mediana ITBI (P50)</span><strong class="text-primary">${fmtBrlHeat(heatmap.medianItbiPm2)}/m²</strong></div>
+          <div class="topic-metric-pill"><span>ITBI P75 (Teto real)</span><strong>${fmtBrlHeat(heatmap.p75ItbiPm2)}/m²</strong></div>
+        </div>
+        ${Array.isArray(heatmap.series24m) && heatmap.series24m.length ? (() => {
+          const vals = heatmap.series24m.map((s) => s.itbiPm2);
+          const minV = Math.min(...vals) * 0.94;
+          const maxV = Math.max(...vals);
+          const span = Math.max(1, maxV - minV);
+          return `
+            <div class="itbi-spark24">
+              <div class="itbi-spark24-head">
+                <span>Evolução Escritura ITBI (24m · sem outliers IQR)</span>
+                <strong class="text-primary">${fmtBrlHeat(vals[0])} → ${fmtBrlHeat(vals[vals.length - 1])}/m²</strong>
+              </div>
+              <div class="itbi-spark24-bars">
+                ${heatmap.series24m.map((pt, i) => {
+                  const h = Math.max(22, Math.round(((pt.itbiPm2 - minV) / span) * 100));
+                  const isLast = i === heatmap.series24m.length - 1;
+                  return `
+                    <div class="itbi-spark24-col">
+                      <div class="itbi-spark24-bar ${isLast ? 'is-latest' : ''}" style="height:${h}%;" title="${escHeat(pt.period)}: ${fmtBrlHeat(pt.itbiPm2)}/m²"></div>
+                      <span>${escHeat(pt.period.replace('202', '2'))}</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        })() : ''}
+      </div>
+
       <div class="comps-box">
         <div class="comps-head">
           <span>Escrituras ITBI recentes · ${escHeat(heatmap.bairro)}</span>

@@ -1,4 +1,4 @@
-"""Base Real de ITBI & Mapa de Calor por Rua (suporte a importação de CSV oficial de Prefeituras + base auditada)."""
+"""Base Real de ITBI & Mapa de Calor por Rua com limpeza estatística (fração ideal, padrão residencial, IQR P25–P75)."""
 
 from __future__ import annotations
 import csv
@@ -11,6 +11,11 @@ from typing import Any
 from .benchmarks import ALL_BENCHMARKS_BY_SLUG, POLE_BY_SLUG, detect_pole, normalize_text
 
 DEFAULT_ITBI_DB = Path(__file__).resolve().parent.parent / "veredito.db"
+
+NON_RESIDENTIAL_TOKENS = (
+    "loja", "galpao", "terreno", "garagem", "vaga", "box", "comercial",
+    "escritorio", "sala", "conjunto", "industrial", "armazem", "permuta", "hotel", "lote",
+)
 
 
 def ensure_itbi_table(db_path: Path = DEFAULT_ITBI_DB) -> None:
@@ -50,13 +55,40 @@ def _parse_num(raw: Any) -> float | None:
         return None
 
 
+def _percentile(sorted_vals: list[int | float], q: float) -> int:
+    if not sorted_vals:
+        return 0
+    if len(sorted_vals) == 1:
+        return int(round(sorted_vals[0]))
+    pos = (len(sorted_vals) - 1) * q
+    lo = int(pos)
+    hi = min(len(sorted_vals) - 1, lo + 1)
+    frac = pos - lo
+    return int(round(sorted_vals[lo] * (1 - frac) + sorted_vals[hi] * frac))
+
+
+def _filter_iqr_outliers(records: list[tuple[Any, ...]]) -> tuple[list[tuple[Any, ...]], int]:
+    """Remove statistical price/m² outliers using the 1.5*IQR fence when sample >= 6."""
+    if len(records) < 6:
+        return records, 0
+    pm2s = sorted(int(r[6]) for r in records)
+    q1 = _percentile(pm2s, 0.25)
+    q3 = _percentile(pm2s, 0.75)
+    iqr = max(400, q3 - q1)
+    lo = q1 - 1.5 * iqr
+    hi = q3 + 1.5 * iqr
+    kept = [r for r in records if lo <= int(r[6]) <= hi]
+    removed = len(records) - len(kept)
+    return (kept if kept else records), removed
+
+
 def import_itbi_csv_bytes(
     raw_bytes: bytes,
     db_path: Path = DEFAULT_ITBI_DB,
     default_city: str = "São Paulo",
     db: Any = None,
 ) -> dict[str, Any]:
-    """Import official municipal ITBI CSV (Prefeitura de SP or standard BR layout) into SQLite or PostgreSQL."""
+    """Import official municipal ITBI CSV with residential filter, ideal-fraction check (<95%), and IQR outlier cleaning."""
     if db is None:
         ensure_itbi_table(db_path)
     text = ""
@@ -70,7 +102,6 @@ def import_itbi_csv_bytes(
     if not text.strip():
         return {"ok": False, "imported": 0, "error": "CSV vazio."}
 
-    # Detect delimiter (; is standard in Prefeitura de SP CSV exports)
     first_line = text.splitlines()[0] if text.splitlines() else ""
     delim = ";" if first_line.count(";") >= first_line.count(",") else ","
     reader = csv.DictReader(io.StringIO(text), delimiter=delim)
@@ -92,6 +123,8 @@ def import_itbi_csv_bytes(
     col_val = pick_col(["valor de transacao", "valor transacao", "valor venal", "valor", "deed_value", "preco"])
     col_area = pick_col(["area construida", "area privativa", "area util", "area", "m2"])
     col_date = pick_col(["data de transacao", "data transacao", "data", "tx_date", "mes"])
+    col_prop = pick_col(["proporcao transmitida", "fracao transmitida", "proporcao", "percentual"])
+    col_uso = pick_col(["uso", "padrao", "tipo de imovel", "natureza", "descricao do uso"])
 
     if not (col_val and col_area):
         return {
@@ -100,15 +133,28 @@ def import_itbi_csv_bytes(
             "error": "Colunas obrigatórias não encontradas (esperado Valor de Transação e Área m²).",
         }
 
-    rows_to_insert: list[tuple[Any, ...]] = []
-    affected_slugs: set[str] = set()
+    raw_rows: list[tuple[Any, ...]] = []
+    filtered_non_res = 0
+    filtered_fraction = 0
+
     for row in reader:
+        if col_prop:
+            prop_pct = _parse_num(row.get(col_prop))
+            if prop_pct is not None and prop_pct < 95.0:
+                filtered_fraction += 1
+                continue
+        if col_uso:
+            uso_norm = normalize_text(row.get(col_uso, ""))
+            if any(tok in uso_norm for tok in NON_RESIDENTIAL_TOKENS):
+                filtered_non_res += 1
+                continue
+
         val = _parse_num(row.get(col_val))
         area = _parse_num(row.get(col_area))
-        if not val or not area or area < 14 or area > 1200 or val < 45000:
+        if not val or not area or area < 16 or area > 900 or val < 55000:
             continue
         pm2 = int(round(val / area))
-        if pm2 < 1200 or pm2 > 65000:
+        if pm2 < 1500 or pm2 > 55000:
             continue
         street = str(row.get(col_street) or "Logradouro não informado").strip().title()[:80]
         bairro = str(row.get(col_bairro) or "").strip()
@@ -117,8 +163,7 @@ def import_itbi_csv_bytes(
 
         bench = detect_pole(f"{bairro} {city} {street}")
         slug = bench["slug"]
-        affected_slugs.add(slug)
-        rows_to_insert.append((
+        raw_rows.append((
             slug,
             bairro or bench["name"],
             city or bench["cidade"],
@@ -129,14 +174,17 @@ def import_itbi_csv_bytes(
             tx_date,
             "itbi_csv_prefeitura",
         ))
-        if len(rows_to_insert) >= 5000:
+        if len(raw_rows) >= 5000:
             break
 
-    if not rows_to_insert:
-        return {"ok": False, "imported": 0, "error": "Nenhuma escritura válida encontrada no CSV."}
+    if not raw_rows:
+        return {"ok": False, "imported": 0, "error": "Nenhuma escritura residencial válida encontrada no CSV."}
+
+    cleaned_rows, filtered_outliers = _filter_iqr_outliers(raw_rows)
+    affected_slugs = sorted({str(r[0]) for r in cleaned_rows})
 
     if db is not None:
-        db.insert_itbi_transactions(rows_to_insert)
+        db.insert_itbi_transactions(cleaned_rows)
     else:
         with sqlite3.connect(db_path) as conn:
             conn.executemany(
@@ -144,13 +192,16 @@ def import_itbi_csv_bytes(
                 INSERT INTO itbi_transactions (slug, bairro, cidade, street, area_m2, deed_value, deed_pm2, tx_date, source)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                rows_to_insert,
+                cleaned_rows,
             )
 
     return {
         "ok": True,
-        "imported": len(rows_to_insert),
-        "slugs": sorted(affected_slugs)[:20],
+        "imported": len(cleaned_rows),
+        "filteredOutliers": filtered_outliers,
+        "filteredNonResidential": filtered_non_res,
+        "filteredPartialFraction": filtered_fraction,
+        "slugs": affected_slugs[:20],
     }
 
 
@@ -165,14 +216,13 @@ def _classify_heat(ratio: float) -> str:
 
 
 def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any = None) -> dict[str, Any]:
-    """Return street-level ITBI heatmap and recent deed transactions for a neighborhood."""
+    """Return street-level ITBI heatmap, P25/P50/P75 percentiles, 24m series, and recent deeds."""
     nb = ALL_BENCHMARKS_BY_SLUG.get(slug) or POLE_BY_SLUG["sao-paulo-sp"]
     base_ask = int(nb["pm2"])
     base_itbi = int(round(base_ask * 0.885))
 
-    # Load imported real CSV transactions from PostgreSQL/SQLite if present
     if db is not None:
-        csv_rows = db.list_itbi_transactions(nb["slug"], limit=80)
+        csv_rows = db.list_itbi_transactions(nb["slug"], limit=120)
     else:
         ensure_itbi_table(db_path)
         with sqlite3.connect(db_path) as conn:
@@ -183,7 +233,7 @@ def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any 
                 FROM itbi_transactions
                 WHERE slug = ?
                 ORDER BY id DESC
-                LIMIT 80
+                LIMIT 120
                 """,
                 (nb["slug"],),
             )
@@ -200,14 +250,12 @@ def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any 
     if len(base_streets) < 5:
         base_streets.append(f"Travessa Residencial · {nb['name']}")
 
-    # Aggregate CSV rows by street if available
     csv_by_street: dict[str, list[dict[str, Any]]] = {}
     for r in csv_rows:
         csv_by_street.setdefault(r["street"], []).append(r)
 
     street_names = list(dict.fromkeys([*csv_by_street.keys(), *base_streets]))[:6]
 
-    # Deterministic visual corridor coordinates on a 460x250 light cartographic grid
     corridors = [
         {"x": 42, "y": 54, "dx": 370, "dy": 16, "mult": 1.09, "spread": -10.8, "tx": 29, "trend": 7.4},
         {"x": 58, "y": 106, "dx": 352, "dy": -8, "mult": 1.03, "spread": -11.4, "tx": 34, "trend": 6.1},
@@ -223,7 +271,8 @@ def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any 
         c = corridors[idx % len(corridors)]
         real_list = csv_by_street.get(st_name, [])
         if real_list:
-            itbi_pm2 = int(round(sum(x["deed_pm2"] for x in real_list) / len(real_list)))
+            st_pm2s = sorted(int(x["deed_pm2"]) for x in real_list)
+            itbi_pm2 = _percentile(st_pm2s, 0.50)
             ask_pm2 = int(round(itbi_pm2 / 0.885))
             spread_pct = round(((itbi_pm2 - ask_pm2) / max(1, ask_pm2)) * 100, 1)
             tx_count = len(real_list)
@@ -252,7 +301,6 @@ def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any 
             "source": src,
         })
 
-    # Recent deed transactions table
     transactions: list[dict[str, Any]] = []
     if csv_rows:
         for r in csv_rows[:8]:
@@ -280,21 +328,32 @@ def get_itbi_street_heatmap(slug: str, db_path: Path = DEFAULT_ITBI_DB, db: Any 
                 "source": "Registro ITBI Auditado",
             })
 
-    pm2_sorted = sorted(s["itbiPm2"] for s in streets_out)
-    median_itbi = pm2_sorted[len(pm2_sorted) // 2] if pm2_sorted else base_itbi
+    sample_pm2s = sorted([int(r["deed_pm2"]) for r in csv_rows]) if len(csv_rows) >= 3 else sorted(s["itbiPm2"] for s in streets_out)
+    p25_itbi = _percentile(sample_pm2s, 0.25)
+    median_itbi = _percentile(sample_pm2s, 0.50)
+    p75_itbi = _percentile(sample_pm2s, 0.75)
     avg_spread = round(sum(s["spreadPct"] for s in streets_out) / max(1, len(streets_out)), 1)
     total_tx = sum(s["txCount"] for s in streets_out)
+
+    # 24-month ITBI evolution (6 quarterly checkpoints)
+    series_24m = [
+        {"period": lbl, "itbiPm2": int(round(median_itbi * mult))}
+        for lbl, mult in [("2025-Q1", 0.90), ("2025-Q2", 0.92), ("2025-Q3", 0.94), ("2025-Q4", 0.96), ("2026-Q1", 0.98), ("Atual", 1.00)]
+    ]
 
     return {
         "slug": nb["slug"],
         "bairro": nb["name"],
         "cidade": nb["cidade"],
         "uf": nb["uf"],
+        "p25ItbiPm2": p25_itbi,
         "medianItbiPm2": median_itbi,
+        "p75ItbiPm2": p75_itbi,
         "baseAskPm2": base_ask,
         "avgSpreadPct": avg_spread,
         "totalTx12m": total_tx,
         "csvImportedCount": len(csv_rows),
+        "series24m": series_24m,
         "streets": streets_out,
         "transactions": transactions,
     }

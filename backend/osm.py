@@ -1,4 +1,4 @@
-"""OpenStreetMap Overpass API POI lookup and Walk Score computation with regional GIS fallback."""
+"""OpenStreetMap Overpass API POI lookup, Walk Score, and Lot/Street Geo-Risk (Arterial Noise, Drainage, Flight Corridor, ZEU New-Tower Risk)."""
 
 from __future__ import annotations
 import math
@@ -6,6 +6,12 @@ from typing import Any
 import httpx
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+
+# Known Brazilian urban aviation approach corridors (high aircraft noise attention)
+FLIGHT_CORRIDOR_SLUGS = {
+    "moema-sp", "campo-belo-sp", "indianopolis-sp", "saude-sp", "vila-olimpia-sp",
+    "brooklin-sp", "flamengo-rj", "botafogo-rj", "gloria-rj", "boa-viagem-recife-pe",
+}
 
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
@@ -51,6 +57,70 @@ def compute_walk_score_from_pois(pois: list[dict[str, Any]], base_score: int = 7
     return max(42, min(95, int(round(score))))
 
 
+FLIGHT_CORRIDOR_DETAILS: dict[str, str] = {
+    "moema-sp": "Rota aproximação Congonhas (CGH) — ruído aeronáutico frequente",
+    "campo-belo-sp": "Cone de aproximação Congonhas (CGH) — checar vedação acústica",
+    "brooklin-sp": "Rota lateral Congonhas (CGH) — ruído moderado em horários de pico",
+    "vila-olimpia-sp": "Rota aérea Congonhas (CGH) — verificar janelas antirruído",
+    "botafogo-rj": "Aproximação Santos Dumont (SDU) — ruído intermitente",
+    "flamengo-rj": "Rota aproximação Santos Dumont (SDU) — checar isolamento acústico",
+    "boa-viagem-recife-pe": "Proximidade Aeroporto Guararapes (REC) — verificar rota de decolagem",
+}
+
+
+def build_lot_geo_risk(
+    pole: dict[str, Any] | None,
+    nearest_arterial_m: int | None = None,
+    waterway_near: bool = False,
+    source: str = "regional_gis",
+) -> dict[str, Any]:
+    """Compute street/lot-level environmental & urban risk: arterial road noise, flight path, drainage, and ZEU new-tower risk."""
+    p = pole or {}
+    slug = str(p.get("slug") or "")
+    luos = str(p.get("luos") or "ZQU").upper()
+    flood_flag = int(p.get("flood") or 0) == 1
+    flight_detail = FLIGHT_CORRIDOR_DETAILS.get(slug) or (
+        "Bairro sob rota/cone aéreo urbano — checar isolamento acústico" if slug in FLIGHT_CORRIDOR_SLUGS else None
+    )
+
+    if nearest_arterial_m is not None:
+        if nearest_arterial_m <= 120:
+            noise_level = "alto"
+            noise_detail = f"Via arterial / eixo intenso a ~{nearest_arterial_m}m — conferir acústica e vidros na visita."
+        elif nearest_arterial_m <= 280:
+            noise_level = "moderado"
+            noise_detail = f"Via principal a ~{nearest_arterial_m}m — ruído urbano moderado em horário de pico."
+        else:
+            noise_level = "baixo"
+            noise_detail = f"Quadra mais silenciosa (via arterial mais próxima a ~{nearest_arterial_m}m)."
+    elif flight_detail:
+        noise_level = "moderado"
+        noise_detail = flight_detail
+    else:
+        noise_level = "moderado" if luos == "ZEU" else "baixo"
+        noise_detail = "Eixo adensado (ZEU) com maior circulação de transporte e serviços." if luos == "ZEU" else "Predomínio residencial de menor ruído viário."
+
+    if luos == "ZEU":
+        vert_risk = "alto"
+        vert_detail = "Zoneamento de adensamento (ZEU): terrenos vizinhos baixos podem receber novas torres — cheque vista definitiva."
+    else:
+        vert_risk = "baixo"
+        vert_detail = f"Zoneamento {luos} com menor potencial de verticalização agressiva no entorno imediato."
+
+    micro_flood = "atencao" if (flood_flag or waterway_near) else "baixo"
+    return {
+        "noiseLevel": noise_level,
+        "noiseDetail": noise_detail,
+        "nearestArterialM": nearest_arterial_m,
+        "flightCorridor": flight_detail,
+        "verticalizationRisk": vert_risk,
+        "verticalizationDetail": vert_detail,
+        "microFloodRisk": micro_flood,
+        "waterwayNear": bool(waterway_near),
+        "source": source,
+    }
+
+
 async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_pole: dict[str, Any] | None = None) -> dict[str, Any]:
     query = f"""
     [out:json][timeout:6];
@@ -59,8 +129,10 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
       node["shop"~"supermarket|bakery"](around:{radius_m},{lat},{lon});
       node["amenity"~"pharmacy|hospital|school|restaurant|cafe"](around:{radius_m},{lat},{lon});
       node["leisure"="park"](around:{radius_m},{lat},{lon});
+      way["highway"~"motorway|trunk|primary"](around:380,{lat},{lon});
+      way["waterway"~"river|stream|canal"](around:350,{lat},{lon});
     );
-    out body 50;
+    out center 60;
     """
     try:
         async with httpx.AsyncClient(timeout=5.5) as client:
@@ -69,25 +141,39 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
             data = resp.json()
         pois: list[dict[str, Any]] = []
         seen: set[str] = set()
+        nearest_arterial: int | None = None
+        waterway_near = False
+
         for el in data.get("elements", []):
             tags = el.get("tags", {})
+            c_lat = el.get("lat") or (el.get("center") or {}).get("lat")
+            c_lon = el.get("lon") or (el.get("center") or {}).get("lon")
+            if c_lat is None or c_lon is None:
+                continue
+            dist = haversine_m(lat, lon, float(c_lat), float(c_lon))
+
+            if tags.get("highway") in {"motorway", "trunk", "primary"}:
+                if nearest_arterial is None or dist < nearest_arterial:
+                    nearest_arterial = dist
+                continue
+            if tags.get("waterway") in {"river", "stream", "canal"}:
+                waterway_near = True
+                continue
+
             name = tags.get("name")
             cat = _categorize_tags(tags)
             if not name or not cat or name in seen:
                 continue
             seen.add(name)
-            p_lat = float(el["lat"])
-            p_lon = float(el["lon"])
-            dist = haversine_m(lat, lon, p_lat, p_lon)
             pois.append(
                 {
                     "name": name,
                     "cat": cat,
                     "distM": dist,
                     "walkMin": max(1, int(round(dist / 80))),
-                    "lat": p_lat,
-                    "lon": p_lon,
-                    "bearingDeg": bearing_deg(lat, lon, p_lat, p_lon),
+                    "lat": float(c_lat),
+                    "lon": float(c_lon),
+                    "bearingDeg": bearing_deg(lat, lon, float(c_lat), float(c_lon)),
                 }
             )
         pois.sort(key=lambda p: p["distM"])
@@ -99,11 +185,11 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
                 "center": {"lat": lat, "lon": lon},
                 "radiusM": radius_m,
                 "osmPois": pois,
+                "geoRisk": build_lot_geo_risk(fallback_pole, nearest_arterial, waterway_near, source="osm_live"),
             }
     except Exception:
         pass
 
-    # Graceful GIS fallback with spatially distributed POIs for the neighborhood mini-map
     pole = fallback_pole or {}
     st_name = pole.get("st", "Eixo principal de transporte")
     st_m = int(pole.get("st_m", 520))
@@ -115,7 +201,7 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
         {"name": f"Supermercado & Hortifruti · {nb_name}", "cat": "mercado", "distM": min(750, max(190, st_m - 140)), "walkMin": max(2, int(round(max(190, st_m - 140) / 80))), "bearingDeg": 135},
         {"name": f"Área Verde / Praça · {nb_name}", "cat": "parque", "distM": min(780, max(280, st_m + 90)), "walkMin": max(3, int(round(min(780, max(280, st_m + 90)) / 80))), "bearingDeg": 225},
         {"name": f"Farmácia & Clínica · {nb_name}", "cat": "saude", "distM": min(720, max(230, st_m - 60)), "walkMin": max(3, int(round(max(230, st_m - 60) / 80))), "bearingDeg": 308},
-        {"name": f"Colégio & Serviços · {nb_name}", "cat": "educacao", "distM": min(790, max(360, st_m + 150)), "walkMin": max(4, int(round(min(790, max(360, st_m + 150)) / 80))), "bearingDeg": 182},
+        {"name": f"Colégio & Serviços · {nb_name}", "cat": "educacao", "distM": min(790, max(360, st_m + 150)), "walkMin": max(4, int(round(min(790, max(360, st_m + 150)) / 80))), "bearingDeg": 176},
     ]
     return {
         "osmSource": "regional_gis",
@@ -123,4 +209,5 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
         "center": {"lat": lat, "lon": lon},
         "radiusM": radius_m,
         "osmPois": fallback_pois,
+        "geoRisk": build_lot_geo_risk(pole, None, False, source="regional_gis"),
     }
