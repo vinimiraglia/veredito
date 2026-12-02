@@ -2,12 +2,13 @@
  * Veredito 3D Animated Specialist Mascots — powered by Wobnimo (MIT License, WebGL2 SDF 3D Engine)
  * with automatic graceful SVG fallback when WebGL2 is unavailable.
  *
- * Character Cast:
+ * Character Cast (7 specialists):
  * - Val   (Preço & Comparáveis)   -> mochi  (emerald translucent jelly drop)
  * - Caco  (Caixa, Crédito & Bolso)-> pip    (warm amber songbird chick)
  * - Bia   (Reforma & Obra)        -> cap    (glossy coral-red mushroom)
- * - Léo   (Bairro & Geo-Risco)    -> drift  (sky-blue cloud with headphones)
- * - Rafa  (Yield & Temporada)     -> volt   (expressive analytics robot)
+ * - Léo   (Geo-Risco & Ciclo 36m) -> drift  (sky-blue cloud with headphones)
+ * - Nina  (Vida no Entorno)       -> latte  (cheerful coffee cup with heart foam)
+ * - Rafa  (Yield & Tributação)    -> volt   (expressive analytics robot)
  * - Júlia (Jurídico & Barganha)   -> pebble (penguin chick in knitted scarf)
  */
 
@@ -18,6 +19,7 @@ export const WOBNIMO_CAST = {
   caco: { character: 'pip', seed: 23, framing: 1.08, palette: '' },
   bia: { character: 'cap', seed: 37, framing: 1.06, palette: '' },
   leo: { character: 'drift', seed: 53, framing: 1.08, palette: '' },
+  nina: { character: 'latte', seed: 61, framing: 1.08, palette: '' },
   rafa: { character: 'volt', seed: 71, framing: 1.1, palette: '' },
   julia: { character: 'pebble', seed: 89, framing: 1.08, palette: '' },
 };
@@ -87,6 +89,18 @@ export function renderFallbackSvgMascot(mascotId, { size = 48, stance = 'aprova'
         <path d="M21 53C13.5 53 9 47.8 9 41.2C9 36.2 12 31.8 16.5 30.2C16.2 21.8 22.8 15 31.5 15C38.5 15 44.5 19.3 46.5 25.5C51.8 26.8 55.5 31.8 55.5 37.8C55.5 46.2 49.2 53 41 53H21Z" fill="url(#${uid}_g)"/>
         <circle cx="25" cy="34.5" r="3.3" fill="#0F172A"/><circle cx="39" cy="34.5" r="3.3" fill="#0F172A"/>
         ${renderMouth(stance, 32, 43.5)}
+      </svg>
+    `;
+  }
+  if (mascotId === 'nina') {
+    return `
+      <svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs><radialGradient id="${uid}_g" cx="35%" cy="28%" r="74%"><stop offset="0%" stop-color="#FEF3C7"/><stop offset="55%" stop-color="#D9A066"/><stop offset="100%" stop-color="#8C5A32"/></radialGradient></defs>
+        <path d="M14 22H46V41C46 49.3 39.3 56 31 56H29C20.7 56 14 49.3 14 41V22Z" fill="url(#${uid}_g)"/>
+        <path d="M46 27H50C53.3 27 56 29.7 56 33C56 36.3 53.3 39 50 39H46" stroke="#8C5A32" stroke-width="4.2" stroke-linecap="round"/>
+        <ellipse cx="30" cy="22" rx="16" ry="5.5" fill="#FFFBEB"/>
+        <circle cx="24" cy="36" r="3.1" fill="#18181B"/><circle cx="36" cy="36" r="3.1" fill="#18181B"/>
+        ${renderMouth(stance, 30, 44.5)}
       </svg>
     `;
   }

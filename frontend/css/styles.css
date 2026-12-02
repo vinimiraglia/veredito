@@ -4584,12 +4584,326 @@ body.is-home .magie-header {
   cursor: wait;
 }
 
+/* 7-Specialist Balanced Grid (7th card spans full width on desktop — zero orphan gap) */
+@media (min-width: 821px) {
+  .agents-insights-grid > .agent-card-minimal:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Stress Test 3-Scenario Strip + Typology Liquidity Pill inside Opening Verdict Card */
+.verdict-stress-strip {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #ebebeb;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.verdict-stress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.verdict-stress-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.typology-liq-pill {
+  font-size: 12px;
+  font-weight: 500;
+  color: #484848;
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 999px;
+  padding: 4px 11px;
+}
+
+.stress-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stress-card {
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stress-card.is-aperto {
+  background: #fff9f8;
+  border-color: rgba(193, 53, 21, 0.20);
+}
+
+.stress-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stress-card-top strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.stress-card-top span {
+  font-size: 11.5px;
+  color: #6a6a6a;
+}
+
+.stress-card-nums {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: #484848;
+}
+
+.stress-card-nums b {
+  color: #111111;
+  font-weight: 600;
+}
+
+/* Analytical Upgrade Panels inside Story Sheets (Airbnb Monochrome White/Whisper) */
+.upgrade-panel {
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.upgrade-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.upgrade-panel-head strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.upgrade-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: #111111;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.upgrade-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tax-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.upgrade-kpi-item {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.upgrade-kpi-item span {
+  font-size: 11.5px;
+  color: #6a6a6a;
+}
+
+.upgrade-kpi-item strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+
+.upgrade-kpi-item small {
+  font-size: 11.5px;
+  color: #6a6a6a;
+  line-height: 1.35;
+}
+
+.upgrade-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #484848;
+}
+
+/* Nina — Vida no Entorno 5-Pillar Amenity Cards */
+.nina-premium-badge {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #008a05;
+  background: #edf7ed;
+  border: 1px solid rgba(0, 138, 5, 0.18);
+  border-radius: 999px;
+  padding: 4px 11px;
+}
+
+.nina-amenities-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.nina-cat-card {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nina-cat-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.nina-cat-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.nina-cat-head strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.nina-cat-head span {
+  font-size: 12px;
+  color: #6a6a6a;
+}
+
+.nina-cat-boost {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #111111;
+  background: #f7f7f7;
+  border: 1px solid #e5e5e5;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.nina-places-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.nina-place-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: #222222;
+}
+
+.nina-place-row strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6a6a6a;
+  white-space: nowrap;
+}
+
+/* Bia — Room-by-Room Renovation Audit */
+.room-audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.room-audit-row {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.room-audit-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.room-audit-top strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.room-audit-top span {
+  font-size: 11.5px;
+  color: #6a6a6a;
+}
+
+.room-audit-val {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.room-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: #ebebeb;
+  overflow: hidden;
+}
+
+.room-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #111111;
+}
+
 @media (max-width: 820px) {
   .magie-header { padding: 12px 20px; }
   .home-google-shell { padding: 100px 20px 56px; }
   .openai-verdict-body, .openai-verdict-dock { padding: 24px 20px; }
   .agent-card-minimal { padding: 22px 20px; }
   .openai-sheet-banner, .today-sheet-body, .today-sheet-nav { padding-inline: 20px; }
+  .stress-grid, .upgrade-kpi-row, .tax-compare-grid, .nina-amenities-grid { grid-template-columns: 1fr; }
 }
 
 @media print {

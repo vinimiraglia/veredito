@@ -349,13 +349,28 @@ import { AGENT_ROSTER, evaluateAgentCouncil } from '../frontend/js/engine/agents
 import { getSpecialistPrompts, answerSpecialistOffline } from '../frontend/js/engine/agentChat.js';
 import { WOBNIMO_CAST, stanceToWobnimoState, renderDotMascot } from '../frontend/js/components/mascots.js';
 
-test('6-Specialist Dot Agent Council runs each agent knowledge base and synthesizes final consensus', () => {
-  assert.equal(AGENT_ROSTER.length, 6);
+test('7-Specialist Dot Agent Council (with Nina) + all 5 analytical upgrades compute accurately', () => {
+  assert.equal(AGENT_ROSTER.length, 7);
   const ev = evaluateProperty(CATALOG_PROPERTIES[3], { goal: 'moradia' });
+
+  // Verify all 5 analytical upgrades + Nina's amenitiesProfile
+  assert.ok(ev.crossPortalRadar && ev.crossPortalRadar.spreadPct >= 2.5);
+  assert.ok(ev.cetFinancing && ev.cetFinancing.cetAa > ev.financing.jurosAa);
+  assert.ok(ev.cetFinancing.fgtsAmort.anosComExtra < ev.cetFinancing.fgtsAmort.anosOriginal);
+  assert.ok(ev.cetFinancing.fgtsAmort.jurosEconomizados > 50000);
+  assert.ok(ev.taxAnalysis && ev.taxAnalysis.irPjRatePct === 11.33 && ev.taxAnalysis.ganhoCapitalRatePct === 15.0);
+  assert.ok(ev.builderRisk && ev.roomAudit && ev.roomAudit.rooms.length === 4);
+  assert.ok(ev.neighborhoodIntel && ev.neighborhoodIntel.segurancaScore >= 45 && ev.neighborhoodIntel.alvaras300m >= 1);
+  assert.ok(ev.amenitiesProfile && ev.amenitiesProfile.categories.length === 5 && ev.amenitiesProfile.totalPremiumPct > 2);
+  assert.equal(ev.stressTest.length, 3);
+  assert.equal(ev.stressTest[2].scenario, 'Estresse');
+  assert.ok(ev.typologyLiquidity && ev.typologyLiquidity.monthsToSell >= 2);
+
   const council = evaluateAgentCouncil(ev);
-  assert.equal(council.agents.length, 6);
+  assert.equal(council.agents.length, 7);
+  assert.ok(council.agents.some((a) => a.id === 'nina' && a.primaryStory === 'entorno'));
   assert.ok(council.consensusScore >= 7.0 && council.consensusScore <= 10);
-  assert.equal(council.votes.aprova + council.votes.negociar + council.votes.alerta, 6);
+  assert.equal(council.votes.aprova + council.votes.negociar + council.votes.alerta, 7);
   for (const ag of council.agents) {
     assert.ok(ag.knowledgeBase.sources.length >= 2);
     assert.ok(ag.opinion.length > 20);
@@ -366,7 +381,9 @@ test('6-Specialist Dot Agent Council runs each agent knowledge base and synthesi
     assert.equal(prompts.length, 3);
     const reply = answerSpecialistOffline(ag.id, prompts[0], ev);
     assert.ok(reply.length > 30);
+    assert.ok(!reply.includes('NaN'), `Reply for ${ag.id} must not contain NaN: ${reply}`);
   }
+  assert.equal(WOBNIMO_CAST.nina.character, 'latte');
   assert.equal(stanceToWobnimoState('aprova'), 'celebrating');
   assert.equal(stanceToWobnimoState('negociar'), 'thinking');
   assert.equal(stanceToWobnimoState('alerta'), 'surprised');

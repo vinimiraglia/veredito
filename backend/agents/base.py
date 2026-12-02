@@ -49,7 +49,7 @@ class AgentReport:
 
 @dataclass
 class CouncilVerdict:
-    """Final decision synthesized exclusively from the 6 specialist agent reports."""
+    """Final decision synthesized exclusively from the 7 specialist agent reports."""
 
     goal: str
     final_score: float
@@ -62,6 +62,8 @@ class CouncilVerdict:
     votes: dict[str, int]
     dissenting_agents: list[str]
     agents: list[dict[str, Any]]
+    stress_test: list[dict[str, Any]] = field(default_factory=list)
+    typology_liquidity: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

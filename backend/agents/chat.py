@@ -46,6 +46,8 @@ def _build_system_prompt(agent_meta: dict[str, Any], report: dict[str, Any], cou
         "nota_consenso_geral": council.get("final_score"),
         "oferta_recomendada": council.get("recommended_offer"),
         "valor_justo_hedonico": council.get("fair_mid"),
+        "teste_de_estresse": council.get("stress_test"),
+        "liquidez_tipologia": council.get("typology_liquidity"),
     }
     return (
         f"Você é {agent_meta['name']}, especialista em {agent_meta['role']} da plataforma imobiliária Veredito.\n"
@@ -55,7 +57,7 @@ def _build_system_prompt(agent_meta: dict[str, Any], report: dict[str, Any], cou
         "REGRAS ESTRITAS:\n"
         "1. Responda sempre em português do Brasil, de forma direta, calma, clara e acionável (máximo 4 frases).\n"
         "2. Use APENAS os números fornecidos no bloco FATOS_AUDITADOS abaixo. Nunca invente valores, taxas ou endereços.\n"
-        "3. Se o usuário perguntar algo fora da sua especialidade, dê um breve contexto e indique qual dos colegas do conselho (Val, Caco, Bia, Léo, Rafa ou Júlia) aprofunda o ponto.\n\n"
+        "3. Se o usuário perguntar algo fora da sua especialidade, dê um breve contexto e indique qual dos colegas do conselho (Val, Caco, Bia, Léo, Nina, Rafa ou Júlia) aprofunda o ponto.\n\n"
         f"FATOS_AUDITADOS:\n{json.dumps(facts, ensure_ascii=False, indent=2)}"
     )
 
@@ -76,6 +78,9 @@ def _deterministic_grounded_reply(
     f_str = lambda v: f"R$ {int(round(v)):,}".replace(",", ".")
 
     if agent_id == "val":
+        if any(k in q for k in ("duplic", "portal", "zap", "quinto", "viva", "radar", "outro")):
+            itbi_line = next((f for f in findings if "Radar" in f or "ITBI" in f), findings[-1] if findings else "")
+            return f"No meu radar cross-portal, unidades idênticas no mesmo prédio costumam aparecer anunciadas com diferença de preço entre corretores. {itbi_line}. Vale buscar o endereço exato em dois portais antes de enviar a oferta de {f_str(offer)}."
         if any(k in q for k in ("itbi", "escritura", "cartorio", "real")):
             itbi_line = next((f for f in findings if "ITBI" in f), findings[-1] if findings else "")
             return f"Cruzando minha base de cartório: {itbi_line}. Como o ITBI registra valores realmente escriturados (descartando anúncios inflados e outliers), ele serve de âncora forte para negociar perto de {f_str(offer)}."
@@ -84,41 +89,75 @@ def _deterministic_grounded_reply(
         return f"{report.get('opinion', '')} Detalhes da minha base: {'; '.join(findings[:2])}."
 
     if agent_id == "caco":
-        if any(k in q for k in ("sac", "price", "parcela", "financi", "banco", "juros")):
-            sac_line = next((f for f in findings if "SAC" in f), "")
-            return f"Na tabela SAC, sua primeira parcela é um pouco maior ({sac_line or 'conforme simulação'}), mas cai todo mês e gera economia relevante de juros no longo prazo. A Price começa menor, mas só vale se você pretende quitar ou vender em poucos anos."
-        if any(k in q for k in ("entrada", "fgts", "caixa", "bolso", "renda")):
+        if any(k in q for k in ("amortiz", "fgts", "quitar", "prazo", "13", "extra")):
+            amort_line = next((f for f in findings if "Amortização" in f), "")
+            return f"{amort_line or report.get('opinion')}. Amortizar diretamente no prazo (em vez de reduzir parcela) usando o saldo do FGTS a cada 2 anos corta drasticamente os juros compostos do financiamento."
+        if any(k in q for k in ("cet", "mip", "dfi", "seguro", "sac", "price", "parcela", "financi", "banco", "juros")):
+            sac_line = next((f for f in findings if "CET" in f or "SAC" in f), "")
+            return f"Olhe sempre para o CET real (juros SBPE + seguros MIP/DFI + taxa adm): {sac_line or 'conforme simulação'}. Na SAC a parcela cai mês a mês e gera economia relevante de juros no longo prazo."
+        if any(k in q for k in ("entrada", "caixa", "bolso", "renda")):
             caixa_line = findings[0] if findings else f"Caixa estimado: {report.get('key_metric_value')}"
             return f"{caixa_line}. Se você aumentar a entrada ou usar FGTS, reduz imediatamente o saldo financiado e alivia a parcela mensal para caber com folga abaixo de 30% da renda familiar."
         if any(k in q for k in ("condom", "iptu", "fixo", "caro")):
             fixo_line = next((f for f in findings if "Condomínio" in f), "")
             return f"{fixo_line or report.get('opinion')}. A regra prática que uso é manter condomínio + IPTU abaixo de 25%–28% do aluguel potencial para não corroer liquidez na revenda."
-        return f"{report.get('opinion', '')} {('Atenção: ' + alerts[0]) if alerts else 'Use o simulador abaixo para testar entrada, FGTS e sua renda familiar.'}"
+        return f"{report.get('opinion', '')} {('Atenção: ' + alerts[0]) if alerts else 'Use o simulador abaixo para testar entrada, FGTS e amortização extra.'}"
 
     if agent_id == "bia":
+        if any(k in q for k in ("construtor", "incorporad", "afetacao", "planta", "entrega", "atraso")):
+            builder_line = findings[-1] if findings else report.get("opinion", "")
+            return f"{builder_line} Em imóveis na planta ou em obras, exija comprovação de Patrimônio de Afetação no cartório e acompanhe a evolução mensal do INCC."
         if any(k in q for k in ("all-in", "all in", "total", "custo")):
             allin = next((f for f in findings if "All-In" in f), "")
-            return f"{allin or report.get('opinion')}. Sempre compare o custo All-In (imóvel + obra) com apartamentos já reformados na mesma rua para garantir que o desconto compensa o trabalho."
-        if any(k in q for k in ("piso", "marcenaria", "eletrica", "hidraulica", "item", "pesa")):
-            itens = next((f for f in findings if "Itens" in f), "")
-            return f"Na minha tabela SINAPI/CUB-m², marcenaria e piso costumam representar a maior fatia do orçamento. {itens}. Você pode ligar ou desligar cada item no simulador abaixo para recalcular o caixa."
-        return f"{report.get('opinion', '')} Se quiser refinar a precisão, anexe fotos dos cômodos na aba de auditoria visual."
+            return f"{allin or report.get('opinion')}. Sempre compare o custo All-In (imóvel + obra por cômodo) com apartamentos já reformados na mesma rua para garantir que o desconto compensa o trabalho."
+        if any(k in q for k in ("cozinha", "banheiro", "comodo", "piso", "marcenaria", "eletrica", "hidraulica", "item", "pesa")):
+            itens = findings[0] if findings else ""
+            return f"Na minha tabela SINAPI/CUB-m² por cômodo, cozinha/marcenaria e piso costumam concentrar a maior fatia do orçamento. {itens}. Você pode ligar ou desligar cada item no simulador abaixo para recalcular o All-In."
+        return f"{report.get('opinion', '')} Se quiser refinar a precisão por ambiente, anexe fotos dos cômodos na auditoria visual."
 
     if agent_id == "leo":
-        if any(k in q for k in ("risco", "ruido", "barulho", "alag", "aviao", "obra", "zeu", "quadra")):
+        if any(k in q for k in ("alvara", "obra", "vista", "sol", "zeu", "torre")):
+            alv_line = next((f for f in findings if "Alvarás" in f), "")
+            return f"{alv_line or report.get('opinion')}. Em áreas ZEU com vários alvarás num raio de 300m, vale olhar os terrenos vizinhos (casas baixas ou estacionamentos) na visita para evitar surpresa com perda de sol ou vista."
+        if any(k in q for k in ("segur", "ssp", "roubo", "crime", "perig", "noite")):
+            seg_line = next((f for f in findings if "segurança" in f.lower()), "")
+            return f"{seg_line or report.get('opinion')}. Além do indicador setorial SSP/ISP, recomendo passar na rua à noite e observar iluminação pública, portarias 24h e movimento de pedestres."
+        if any(k in q for k in ("valoriz", "ipca", "ciclo", "36m", "historico")):
+            val_line = findings[0] if findings else report.get("opinion", "")
+            return f"{val_line}. Medir a valorização descontando o IPCA mostra se o bairro está realmente ganhando poder de compra ou apenas acompanhando a inflação."
+        if any(k in q for k in ("risco", "ruido", "barulho", "alag", "aviao", "quadra")):
             if alerts:
                 return f"Na minha varredura de quadra detectei: {', '.join(alerts)}. Recomendo visitar o imóvel em horário de pico e em dia de chuva para validar o impacto real dentro da unidade."
             return f"Não identifiquei alertas críticos de ruído arterial, rota aérea ou micro-alagamento nessa quadra em {prop.get('bairro')}. Ainda assim, vale testar o silêncio com as janelas abertas na visita."
-        if any(k in q for k in ("liquidez", "revenda", "ibge", "perfil", "bairro")):
-            return f"Em {prop.get('bairro')}, o Walk Score é {report.get('key_metric_value')}. Regiões com boa caminhabilidade e serviços em até 500m mantêm liquidez mais rápida na revenda e menor vacância."
+        return f"{report.get('opinion', '')} {'; '.join(findings[:2])}."
+
+    if agent_id == "nina":
+        if any(k in q for k in ("academia", "treino", "esporte", "bem-estar", "pilates", "smart")):
+            return f"Em {prop.get('bairro')}, o entorno oferece opções de academia e estúdios acessíveis a pé ({report.get('key_metric_value')} de prêmio total no m²). Ter academia próxima reduz atrito na rotina e pesa muito na decisão de locatários jovens."
+        if any(k in q for k in ("parque", "verde", "praca", "cachorro", "pet", "corrida", "ar livre")):
+            return f"A proximidade de áreas verdes e parques em {prop.get('bairro')} é um dos maiores motores de valorização imobiliária (tipicamente +2% a +4% no m²). {findings[0] if findings else ''}"
+        if any(k in q for k in ("escola", "colegio", "faculdade", "universidade", "crianca", "filho")):
+            return f"Escolas e universidades num raio curto aumentam muito a liquidez de revenda para famílias e estudantes em {prop.get('bairro')}. {findings[1] if len(findings) > 1 else report.get('opinion', '')}"
+        if any(k in q for k in ("shopping", "mercado", "padaria", "restaurante", "cafe", "farmacia", "comercio")):
+            return f"A conveniência de resolver mercado, farmácia, padaria e shopping a pé sustenta o prêmio de {report.get('key_metric_value')} em {prop.get('bairro')}. {findings[1] if len(findings) > 1 else ''}"
+        if any(k in q for k in ("valoriz", "premio", "m2", "impacto")):
+            return f"Pelo meu modelo de amenidades, o conjunto de lugares a pé (academias, parques, escolas, shoppings e mercados) adiciona cerca de {report.get('key_metric_value')} de valorização estrutural em {prop.get('bairro')}."
         return f"{report.get('opinion', '')} {'; '.join(findings[:2])}."
 
     if agent_id == "rafa":
+        if any(k in q for k in ("imposto", "ir", "pf", "pj", "holding", "ganho de capital", "tribut", "carne")):
+            tax_line = findings[0] if findings else report.get("opinion", "")
+            cap_line = findings[-1] if findings else ""
+            return f"{tax_line}. {cap_line}. Acima de ~R$ 4.600/mês de aluguel, a carga no Carnê-Leão PF sobe bastante e vale avaliar com contador se uma estrutura PJ (11,33%) compensa."
+        if any(k in q for k in ("estresse", "vacancia", "cenario", "juros altos")):
+            st = council.get("stress_test") or []
+            worst = st[-1] if st else {}
+            return f"No cenário de estresse ({worst.get('subtitle', 'juros +2% e 3m vacância')}), o fluxo mensal vai para {f_str(worst.get('cashflowMes', 0))} e o yield líquido para {worst.get('netYieldAa', 0)}% a.a. Tenha reserva de liquidez antes de alavancar."
         if any(k in q for k in ("airbnb", "short", "temporada", "diaria")):
             ss_line = next((f for f in findings if "Short-Stay" in f), "")
             return f"{ss_line or report.get('opinion')}. Antes de contar com receita de temporada, confirme com a Júlia na Ata de Condomínio se não há restrição a locações de curta duração."
         if any(k in q for k in ("alug", "cdi", "comprar", "invest", "selic", "yield")):
-            return f"{report.get('opinion', '')} Comparo sempre o yield líquido + valorização esperada do bairro contra o CDI líquido do Banco Central para saber em quantos anos a compra empata."
+            return f"{report.get('opinion', '')} Comparo sempre o yield líquido pós-IR + valorização esperada do bairro contra o CDI líquido do Banco Central para saber em quantos anos a compra empata."
         return f"{report.get('opinion', '')} {'; '.join(findings[:2])}."
 
     # Default: Júlia (juridico & barganha)

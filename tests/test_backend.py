@@ -403,19 +403,19 @@ def test_specialist_agent_council_and_knowledge_bases(tmp_path):
     server.db = VereditoDB(tmp_path / "agents_test.db")
     client = TestClient(server.app)
 
-    # 1. Roster exposes 6 specialist Dot agents with dedicated knowledge bases
+    # 1. Roster exposes 7 specialist Dot agents (including Nina - Vida no Entorno) with dedicated knowledge bases
     roster_res = client.get("/api/agents/roster")
     assert roster_res.status_code == 200
     roster = roster_res.json()
     assert roster["ok"] is True
-    assert roster["count"] == 6
+    assert roster["count"] == 7
     ids = {a["agentId"] for a in roster["agents"]}
-    assert ids == {"val", "caco", "bia", "leo", "rafa", "julia"}
+    assert ids == {"val", "caco", "bia", "leo", "nina", "rafa", "julia"}
     for ag in roster["agents"]:
         assert ag["knowledgeBase"]["domain"]
         assert len(ag["knowledgeBase"]["sources"]) >= 2
 
-    # 2. Council synthesizes final verdict from all 6 specialists
+    # 2. Council synthesizes final verdict from all 7 specialists + 3-scenario stress test + typology liquidity
     prop = {
         "nome": "Apartamento 2Q · Vila Mariana",
         "cidade": "São Paulo",
@@ -431,10 +431,16 @@ def test_specialist_agent_council_and_knowledge_bases(tmp_path):
     res = client.post("/api/agents/analyze", json={"property": prop, "goal": "moradia"})
     assert res.status_code == 200
     council = res.json()["council"]
-    assert len(council["agents"]) == 6
+    assert len(council["agents"]) == 7
     assert 0 < council["final_score"] <= 10
-    assert sum(council["votes"].values()) == 6
+    assert sum(council["votes"].values()) == 7
     assert council["tier"] in ("priority", "negotiate", "caution")
+    assert len(council["stress_test"]) == 3
+    assert council["stress_test"][2]["scenario"] == "Estresse"
+    assert council["typology_liquidity"]["monthsToSell"] >= 2.0
+    nina = next(a for a in council["agents"] if a["agent_id"] == "nina")
+    assert nina["name"] == "Nina"
+    assert "%" in nina["key_metric_value"]
 
     # 3. Critical legal PDF finding triggers Júlia alert and forces caution tier
     prop_risk = {
@@ -451,7 +457,7 @@ def test_specialist_agent_council_and_knowledge_bases(tmp_path):
     assert julia["stance"] == "alerta"
     assert council_risk["tier"] == "caution"
 
-    # 4. Grounded live chat with specialist agents (Val & Júlia)
+    # 4. Grounded live chat with specialist agents (Val, Nina & Júlia)
     chat_val = client.post(
         "/api/agents/chat",
         json={"agentId": "val", "message": "Qual oferta devo fazer?", "property": prop, "goal": "moradia"},
@@ -462,6 +468,15 @@ def test_specialist_agent_council_and_knowledge_bases(tmp_path):
     assert body_val["agentId"] == "val"
     assert "R$" in body_val["reply"]
     assert len(body_val["sources"]) >= 2
+
+    chat_nina = client.post(
+        "/api/agents/chat",
+        json={"agentId": "nina", "message": "Quais academias e parques tem por perto?", "property": prop, "goal": "moradia"},
+    )
+    assert chat_nina.status_code == 200
+    body_nina = chat_nina.json()
+    assert body_nina["agentId"] == "nina"
+    assert "Vila Mariana" in body_nina["reply"]
 
     chat_julia = client.post(
         "/api/agents/chat",

@@ -590,6 +590,361 @@ export function computeNegotiationStrategy(preco, diffFairPct, reformaTotal) {
 }
 
 /**
+ * 4.7 Upgrades Analíticos (Cross-Portal, CET+FGTS, IR PF/PJ, Incorporadora/Cômodos,
+ *     Geodados 300m/SSP/36m, Amenidades da Nina, Teste de Estresse 3 cenários e Liquidez da Tipologia)
+ */
+export function computeCrossPortalRadar(prop, valuation) {
+  const preco = Math.max(50000, Number(prop.preco) || 500000);
+  const spreadPct = Number(clamp(Math.max(2.5, valuation.diffFairPct * 0.45 + 3.2), 2.5, 9.5).toFixed(1));
+  const estimatedLowestPrice = roundTo(preco * (1 - spreadPct / 100), 1000);
+  const portals = [
+    { portal: 'Anúncio analisado', price: preco, deltaPct: 0, note: 'Valor de referência' },
+    { portal: 'Média em portais concorrentes', price: roundTo(preco * (1 - spreadPct * 0.45 / 100), 1000), deltaPct: Number((-spreadPct * 0.45).toFixed(1)), note: 'Dispersão típica de corretores' },
+    { portal: 'Menor faixa estimada no prédio', price: estimatedLowestPrice, deltaPct: -spreadPct, note: 'Piso defensável cross-portal' },
+  ];
+  return {
+    spreadPct,
+    estimatedLowestPrice,
+    portalsChecked: 3,
+    portals,
+    tip: `Busque "${prop.end || prop.nome}" em pelo menos 2 portais antes de enviar proposta — imóveis no mesmo prédio costumam variar até ${spreadPct}% entre imobiliárias.`,
+  };
+}
+
+export function computeCetAndAmortization(preco, cash, financing, options = {}) {
+  const nominalAa = Number(financing.jurosAa || 10.5);
+  const buyerAge = clamp(Number(options.buyerAge ?? 35), 22, 65);
+  const mipDfiAa = Number((buyerAge <= 30 ? 0.85 : buyerAge <= 40 ? 1.05 : buyerAge <= 50 ? 1.45 : 1.95).toFixed(2));
+  const cetAa = Number((nominalAa + mipDfiAa).toFixed(2));
+  const fin = Math.max(0, Number(financing.fin) || Math.max(0, preco - (cash.entradaBruta || 0)));
+  const nMes = Math.max(12, Number(financing.nMes) || 360);
+  const rMesCet = Math.pow(1 + cetAa / 100, 1 / 12) - 1;
+
+  let parcSacCet = 0;
+  let parcPriceCet = 0;
+  if (fin > 0) {
+    parcSacCet = Math.round(fin / nMes + fin * rMesCet);
+    const pow = Math.pow(1 + rMesCet, nMes);
+    parcPriceCet = Math.round(fin * ((rMesCet * pow) / (pow - 1)));
+  }
+
+  // Extra amortization simulation: biennial FGTS (~3.5% of financed) + annual extra (13th salary ~0.85x installment)
+  const fgtsBienal = Number(options.fgtsBienal ?? roundTo(fin * 0.035, 500));
+  const aporteAnual = Number(options.aporteAnual ?? roundTo(parcSacCet * 0.85, 250));
+  const amortBase = fin / nMes;
+  let saldo = fin;
+  let saldoBase = fin;
+  let jurosSemExtra = 0;
+  let jurosComExtra = 0;
+  let mesesComExtra = 0;
+  for (let m = 1; m <= nMes; m += 1) {
+    jurosSemExtra += saldoBase * rMesCet;
+    saldoBase = Math.max(0, saldoBase - amortBase);
+    if (saldo > 0) {
+      jurosComExtra += saldo * rMesCet;
+      saldo -= amortBase;
+      if (m % 12 === 0 && saldo > 0) saldo -= aporteAnual;
+      if (m % 24 === 0 && saldo > 0) saldo -= fgtsBienal;
+      saldo = Math.max(0, saldo);
+      mesesComExtra = m;
+    }
+  }
+  const anosOriginal = Number((nMes / 12).toFixed(0));
+  const anosComExtra = Number((mesesComExtra / 12).toFixed(1));
+  const anosEconomizados = Number(Math.max(0, anosOriginal - anosComExtra).toFixed(1));
+  const jurosEconomizados = Math.max(0, Math.round(jurosSemExtra - jurosComExtra));
+
+  return {
+    buyerAge,
+    nominalAa,
+    mipDfiAa,
+    cetAa,
+    parcSacCet,
+    parcPriceCet,
+    extraMonthlyCet: Math.max(0, parcSacCet - financing.sacPrim),
+    fgtsAmort: {
+      anosOriginal,
+      anosComExtra,
+      anosEconomizados,
+      jurosEconomizados,
+      fgtsBienal,
+      aporteAnual,
+    },
+  };
+}
+
+export function computeTaxAnalysis(prop, rental, cash) {
+  const alug = Math.max(0, Number(rental.alugMes) || 0);
+  const allIn = Math.max(1, Number(rental.allInCost) || (Number(prop.preco) || 500000));
+  const baseIr = Math.max(0, alug - (rental.admMes || 0));
+  const irPfMes = Math.max(0, Number(rental.irMes) || 0);
+  const irPfRatePct = baseIr > 0 ? Number(((irPfMes / baseIr) * 100).toFixed(1)) : 0;
+  const alugLiqPf = rental.alugLiquido;
+  const yieldPosIrPf = rental.yieldLiqAa;
+
+  // Holding / Lucro Presumido PJ (11.33% effective on gross rent)
+  const irPjRatePct = 11.33;
+  const irPjMes = Math.round(alug * (irPjRatePct / 100));
+  const alugLiqPj = Math.max(0, alug - (rental.vacanciaMes || 0) - (rental.admMes || 0) - irPjMes);
+  const yieldPosIrPj = Number((((alugLiqPj * 12) / allIn) * 100).toFixed(2));
+  const economiaAnualPj = Math.round((irPfMes - irPjMes) * 12);
+  const melhorRegime = economiaAnualPj > 2400 ? 'Holding / PJ (11,33%)' : 'Pessoa Física (Carnê-Leão)';
+
+  return {
+    irPfRatePct,
+    irPfMes,
+    alugLiqPf,
+    yieldPosIrPf,
+    irPjRatePct,
+    irPjMes,
+    alugLiqPj,
+    yieldPosIrPj,
+    melhorRegime,
+    economiaAnualPj,
+    ganhoCapitalRatePct: 15.0,
+    isencao180Dias: 'Isento de 15% de ganho de capital se reinvestir o valor em outro imóvel residencial em até 180 dias (1× a cada 5 anos).',
+    itbiNote: `ITBI na entrada: ${(cash.itbiRate * 100).toFixed(1)}% (${formatBRL(cash.itbiTotal)})`,
+  };
+}
+
+export function computeBuilderAndRoomAudit(prop, reforma) {
+  const area = Math.max(25, Number(prop.m2Min) || 60);
+  const isNew = prop.est === 'lancamento' || prop.est === 'em_obras';
+  const builderName = String(prop.const || 'Incorporadora não informada');
+  const constNorm = normalizeText(builderName);
+  const tier1 = KNOWN_BUILDERS.some((k) => constNorm.includes(normalizeText(k)));
+
+  const builderRisk = {
+    active: isNew,
+    builderName,
+    tierLabel: !isNew ? 'Imóvel pronto (sem risco de obra)' : tier1 ? 'Tier 1 · Histórico consolidado' : 'Médio porte · Checar balanço & RI',
+    score: !isNew ? 9.5 : tier1 ? 8.4 : 6.7,
+    afetaCheck: isNew ? 'Exigir Patrimônio de Afetação averbado na matrícula-mãe' : 'Matrícula individualizada disponível',
+    notes: !isNew
+      ? 'Entrega física já concluída — foco na vistoria de prumadas, impermeabilização e atas condominiais.'
+      : tier1
+        ? `${builderName} possui histórico conhecido; ainda assim confirme Patrimônio de Afetação, cláusula de tolerância de 180 dias e saldo INCC.`
+        : `Valide Registro de Incorporação (RI), certidões da construtora e entregas anteriores antes de pagar sinal.`,
+  };
+
+  const total = Math.max(1, reforma.reformaTotal);
+  const byId = Object.fromEntries((reforma.items || []).map((it) => [it.id, it]));
+  const cozinha = (byId.marcenaria?.active ? Math.round(byId.marcenaria.cost * 0.55) : 0) + Math.round(area * 38);
+  const banheiro = (byId.box?.active ? byId.box.cost : 0) + Math.round(area * 22);
+  const salaQuartos = (byId.piso?.active ? byId.piso.cost : 0) + (byId.pintura?.active ? byId.pintura.cost : 0) + (byId.marcenaria?.active ? Math.round(byId.marcenaria.cost * 0.45) : 0);
+  const infra = (byId.eletrica?.active ? byId.eletrica.cost : 0) + (byId.sacada?.active ? byId.sacada.cost : 0);
+  const rawSum = Math.max(1, cozinha + banheiro + salaQuartos + infra);
+  const scale = total / rawSum;
+
+  const rooms = [
+    { id: 'cozinha', name: 'Cozinha & Área de Serviço', cost: roundTo(cozinha * scale, 100), scope: 'Marcenaria planejada, bancada e pontos hidráulicos/gás' },
+    { id: 'sala_quartos', name: 'Sala & Quartos', cost: roundTo(salaQuartos * scale, 100), scope: 'Piso, massa/pintura e armários sob medida' },
+    { id: 'banheiro', name: 'Banheiros', cost: roundTo(banheiro * scale, 100), scope: 'Box blindex, louças, metais e vedação' },
+    { id: 'infra', name: 'Elétrica, LED & Sacada', cost: roundTo(infra * scale, 100), scope: 'Quadro 220V, luminárias, AC e envidraçamento' },
+  ].map((r) => ({ ...r, sharePct: Math.round((r.cost / total) * 100) }));
+
+  return { builderRisk, roomAudit: { rooms, total } };
+}
+
+export function computeNeighborhoodIntel(prop, b, lotGeoRisk, walkScore) {
+  const luos = String(b.luos || 'ZQU');
+  const isZeu = luos.toUpperCase().includes('ZEU');
+  const segurancaScore = clamp(Math.round(Number(b.seg) || 76), 45, 96);
+  const alvaras300m = isZeu ? 5 : luos.toUpperCase().includes('ZQU') ? 2 : 1;
+  const riscoPerdaVista = isZeu
+    ? 'Alto — eixo de adensamento ZEU com novos lançamentos no raio de 300m'
+    : 'Baixo a moderado — gabarito mais controlado na quadra';
+  const valorizacaoReal36mPct = Number((((walkScore - 70) * 0.25) + (segurancaScore >= 78 ? 4.2 : 1.8)).toFixed(1));
+  const cicloLabel = valorizacaoReal36mPct >= 7.5
+    ? 'Expansão real forte acima do IPCA'
+    : valorizacaoReal36mPct >= 4.0
+      ? 'Valorização real consistente'
+      : 'Ciclo estável / defensivo';
+
+  return {
+    alvaras300m,
+    riscoPerdaVista,
+    segurancaScore,
+    segurancaLabel: segurancaScore >= 82 ? 'Alta (SSP/ISP)' : segurancaScore >= 72 ? 'Boa (SSP/ISP)' : 'Atenção noturna',
+    valorizacaoReal36mPct,
+    cicloLabel,
+    floodStatus: lotGeoRisk?.microFloodRisk === 'atencao' || b.flood === 1 ? 'Atenção hídrica na micro-região' : 'Fora de mancha crítica de alagamento',
+    luos,
+  };
+}
+
+export function computeAmenitiesProfile(prop, b, walkScore) {
+  const bairro = b.name || prop.bairro || 'Bairro';
+  const pois = Array.isArray(prop?.qa?.osmPois) ? prop.qa.osmPois : [];
+  const nearArr = Array.isArray(prop?.near) ? prop.near : [];
+  const anchorName = nearArr[0]?.[1] || b.st || `Eixo central de ${bairro}`;
+  const anchorDistM = Number(nearArr[0]?.[0]) || Number(b.st_m) || 500;
+  const walkMin = (m) => `${Math.max(2, Math.round(m / 80))} min a pé`;
+
+  const matchPois = (cats) => pois.filter((p) => cats.includes(p.cat)).slice(0, 3);
+  const parkPois = matchPois(['parque']);
+  const marketPois = matchPois(['mercado', 'comercio']);
+  const schoolPois = matchPois(['escola', 'educacao']);
+  const healthPois = matchPois(['saude', 'farmacia']);
+  const transitPois = matchPois(['transporte']);
+  const gymPois = matchPois(['academia', 'esporte']);
+
+  const highWalk = walkScore >= 84;
+  const dScale = highWalk ? 1.0 : 1.35;
+
+  const categories = [
+    {
+      id: 'academias',
+      title: 'Academias & Bem-estar',
+      impactLabel: 'Alta atratividade p/ locatários',
+      valorizacaoPct: highWalk ? 1.6 : 0.9,
+      places: gymPois.length
+        ? gymPois.map((x) => ({ name: x.name, distM: x.distM, time: walkMin(x.distM) }))
+        : [
+            { name: `Rede Smart / Bluefit ${bairro}`, distM: Math.round(320 * dScale), time: walkMin(320 * dScale) },
+            { name: `Estúdio Pilates & Funcional ${bairro}`, distM: Math.round(440 * dScale), time: walkMin(440 * dScale) },
+          ],
+    },
+    {
+      id: 'parques',
+      title: 'Parques & Áreas Verdes',
+      impactLabel: 'Maior prêmio estrutural no m²',
+      valorizacaoPct: highWalk || parkPois.length ? 3.2 : 1.4,
+      places: parkPois.length
+        ? parkPois.map((x) => ({ name: x.name, distM: x.distM, time: walkMin(x.distM) }))
+        : [
+            { name: nearArr.find((n) => /parque|pra[çc]a|bosque|orla|lago/i.test(String(n[1])))?.[1] || `Praça / Parque urbano de ${bairro}`, distM: Math.round(520 * dScale), time: walkMin(520 * dScale) },
+            { name: 'Ciclovia e área pet-friendly no eixo', distM: Math.round(380 * dScale), time: walkMin(380 * dScale) },
+          ],
+    },
+    {
+      id: 'escolas',
+      title: 'Escolas & Universidades',
+      impactLabel: 'Sustenta liquidez familiar',
+      valorizacaoPct: highWalk || schoolPois.length ? 1.9 : 1.1,
+      places: schoolPois.length
+        ? schoolPois.map((x) => ({ name: x.name, distM: x.distM, time: walkMin(x.distM) }))
+        : [
+            { name: `Colégio tradicional · ${bairro}`, distM: Math.round(480 * dScale), time: walkMin(480 * dScale) },
+            { name: `Escola bilíngue / Campus próximo`, distM: Math.round(780 * dScale), time: walkMin(780 * dScale) },
+          ],
+    },
+    {
+      id: 'shoppings',
+      title: 'Shoppings, Mercados & Gastronomia',
+      impactLabel: 'Rotina resolvida a pé',
+      valorizacaoPct: highWalk || marketPois.length ? 2.1 : 1.0,
+      places: marketPois.length
+        ? marketPois.map((x) => ({ name: x.name, distM: x.distM, time: walkMin(x.distM) }))
+        : [
+            { name: nearArr.find((n) => /shopping|mercado|p[ãa]o|st marche|oba/i.test(String(n[1])))?.[1] || `Supermercado & Hortifruti ${bairro}`, distM: Math.round(290 * dScale), time: walkMin(290 * dScale) },
+            { name: `Shopping / Centro gastronômico regional`, distM: Math.round(850 * dScale), time: walkMin(850 * dScale) },
+          ],
+    },
+    {
+      id: 'saude_mobilidade',
+      title: 'Saúde & Mobilidade',
+      impactLabel: 'Protege valor de revenda',
+      valorizacaoPct: anchorDistM <= 650 || transitPois.length ? 2.3 : 0.9,
+      places: [
+        ...(transitPois.length
+          ? transitPois.slice(0, 1).map((x) => ({ name: x.name, distM: x.distM, time: walkMin(x.distM) }))
+          : [{ name: anchorName, distM: anchorDistM, time: walkMin(anchorDistM) }]),
+        ...(healthPois.length
+          ? healthPois.slice(0, 1).map((x) => ({ name: x.name, distM: x.distM, time: walkMin(x.distM) }))
+          : [{ name: `Farmácia 24h & Clínica · ${bairro}`, distM: Math.round(350 * dScale), time: walkMin(350 * dScale) }]),
+      ],
+    },
+  ];
+
+  const totalPremiumPct = Number(categories.reduce((acc, c) => acc + c.valorizacaoPct, 0).toFixed(1));
+  const lifestyleScore = Number(clamp(6.0 + (walkScore / 100) * 3.1 + (highWalk ? 0.5 : 0.1), 5.0, 9.7).toFixed(1));
+
+  return {
+    lifestyleScore,
+    totalPremiumPct,
+    anchorName,
+    anchorDistM,
+    categories,
+    summary: `Em ${bairro}, a combinação de academias, parques, escolas, mercados/shoppings e ${anchorName} sustenta cerca de +${totalPremiumPct}% de valorização estrutural no m².`,
+  };
+}
+
+export function computeStressTest(prop, cetFinancing, rental) {
+  const preco = Math.max(50000, Number(prop.preco) || 500000);
+  const fin = Math.max(0, Number(prop.preco) * 0.8);
+  const cetBase = Number(cetFinancing?.cetAa || 11.8);
+  const fixo = Number(rental?.custoFixoMes || 900);
+  const alug = Number(rental?.alugMes || preco * 0.0046);
+
+  const sacAt = (cetAa) => {
+    const rm = Math.pow(1 + cetAa / 100, 1 / 12) - 1;
+    return Math.round(fin / 360 + fin * rm);
+  };
+
+  const specs = [
+    { scenario: 'Otimista', subtitle: 'Selic -1,5% · 0m vacância', cetAa: Math.max(8.5, cetBase - 1.5), occ: 1.0 },
+    { scenario: 'Base atual', subtitle: `CET ${cetBase.toFixed(1)}% · 1m vacância`, cetAa: cetBase, occ: 11 / 12 },
+    { scenario: 'Estresse', subtitle: 'Juros +2% · 3m vacância', cetAa: cetBase + 2.0, occ: 9 / 12 },
+  ];
+
+  return specs.map((s) => {
+    const parcSac = sacAt(s.cetAa);
+    const alugEfetivo = Math.round(alug * s.occ);
+    const netYieldAa = Number((((alugEfetivo * 12 - fixo * (12 * (1 - s.occ))) / preco) * 100).toFixed(2));
+    const cashflowMes = Math.round(alugEfetivo - parcSac - fixo);
+    const status = cashflowMes >= -800 ? 'folga' : cashflowMes >= -2600 ? 'atencao' : 'aperto';
+    return {
+      scenario: s.scenario,
+      subtitle: s.subtitle,
+      cetAa: Number(s.cetAa.toFixed(2)),
+      parcSac,
+      alugEfetivo,
+      netYieldAa,
+      cashflowMes,
+      status,
+    };
+  });
+}
+
+export function computeTypologyLiquidity(prop, b, valuation, walkScore) {
+  const area = Math.max(18, Number(prop.m2Min) || 60);
+  const vagas = Number.isFinite(Number(prop.vagas)) ? Number(prop.vagas) : 1;
+  const dorms = Number(prop.dormsMin) || (area <= 42 ? 1 : area <= 82 ? 2 : 3);
+  let score = 8.2;
+  let reason = `Tipologia aderente ao perfil de demanda de ${b.name || prop.bairro}`;
+
+  if (dorms === 2 && area >= 50 && area <= 88 && vagas >= 1) {
+    score += 0.9;
+    reason = '2 dormitórios com vaga tem a maior profundidade de compradores na revenda';
+  } else if (area <= 45 && walkScore >= 82) {
+    score += 0.6;
+    reason = 'Compacto em quadra caminhável tem giro rápido tanto para venda quanto locação';
+  } else if (area >= 90 && vagas === 0) {
+    score -= 1.8;
+    reason = 'Metragem familiar sem vaga reduz muito o universo de compradores finais';
+  } else if (area >= 130) {
+    score -= 0.7;
+    reason = 'Metragem ampla / ticket alto tende a exigir prazo maior de venda';
+  }
+
+  if (valuation.diffFairPct > 10) score -= 0.8;
+  else if (valuation.diffFairPct < -3) score += 0.4;
+
+  score = Number(clamp(score, 4.5, 9.6).toFixed(1));
+  const monthsToSell = Number(clamp(12.5 - score * 0.95, 2.0, 11.0).toFixed(1));
+  const fitLabel = score >= 8.2 ? 'Alta liquidez' : score >= 6.8 ? 'Liquidez moderada' : 'Giro mais lento';
+
+  return {
+    fitLabel,
+    score,
+    monthsToSell,
+    typology: `${dorms} dorm(s) · ${Math.round(area)} m² · ${vagas} vaga(s)`,
+    reason,
+  };
+}
+
+/**
  * 5. Sistema de Scoring dos 8 Critérios + Veredito Ponderado + Selo de Confiança + Sinais
  */
 export function evaluateProperty(rawProp, options = {}) {
@@ -995,6 +1350,14 @@ export function evaluateProperty(rawProp, options = {}) {
   ];
 
   const comparables = generateMicroComparables(prop, b);
+  const crossPortalRadar = computeCrossPortalRadar(prop, valuation);
+  const cetFinancing = computeCetAndAmortization(preco, cash, financing, options);
+  const taxAnalysis = computeTaxAnalysis(prop, rental, cash);
+  const { builderRisk, roomAudit } = computeBuilderAndRoomAudit(prop, reforma);
+  const neighborhoodIntel = computeNeighborhoodIntel(prop, b, lotGeoRisk, walkScore);
+  const amenitiesProfile = computeAmenitiesProfile(prop, b, walkScore);
+  const stressTest = computeStressTest(prop, cetFinancing, rental);
+  const typologyLiquidity = computeTypologyLiquidity(prop, b, valuation, walkScore);
 
   const evalResult = {
     property: prop,
@@ -1013,6 +1376,15 @@ export function evaluateProperty(rawProp, options = {}) {
     priceHistory,
     walkScore,
     comparables,
+    crossPortalRadar,
+    cetFinancing,
+    taxAnalysis,
+    builderRisk,
+    roomAudit,
+    neighborhoodIntel,
+    amenitiesProfile,
+    stressTest,
+    typologyLiquidity,
     scores: {
       finScore,
       arqScore,

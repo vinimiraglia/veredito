@@ -1,4 +1,4 @@
-"""Veredito Agent Council Orchestrator — synthesizes the Final Verdict from the 6 specialist agents."""
+"""Veredito Agent Council Orchestrator — synthesizes the Final Verdict from the 7 specialist agents."""
 
 from __future__ import annotations
 
@@ -12,6 +12,89 @@ def _brl(val: float) -> str:
     n = int(round(val))
     s = f"{abs(n):,}".replace(",", ".")
     return f"-R$ {s}" if n < 0 else f"R$ {s}"
+
+
+def _build_stress_test(prop: dict[str, Any], ctx: dict[str, Any]) -> list[dict[str, Any]]:
+    fin = ctx.get("finance") or {}
+    yld = ctx.get("yield") or {}
+    val = ctx.get("valuation") or {}
+    preco = float(val.get("preco") or prop.get("preco") or 500_000)
+    financiado = preco * 0.80
+    cet_base = float(fin.get("cet_aa") or 11.8)
+    custo_fixo = float(fin.get("custo_fixo") or 900)
+    alug_mes = float(yld.get("alug_mes") or preco * 0.0046)
+
+    def _sac_first(cet_aa: float) -> float:
+        tm = (1 + cet_aa / 100.0) ** (1 / 12) - 1
+        return (financiado / 360.0) + (financiado * tm)
+
+    scenarios = [
+        ("Otimista", "Selic -1,5% · 0m vacância", max(8.5, cet_base - 1.5), 1.00),
+        ("Base atual", f"CET {cet_base:.1f}% · 1m vacância", cet_base, 11.0 / 12.0),
+        ("Estresse", "Juros +2% · 3m vacância", cet_base + 2.0, 9.0 / 12.0),
+    ]
+    out: list[dict[str, Any]] = []
+    for name, subtitle, cet, occ in scenarios:
+        parc = round(_sac_first(cet))
+        alug_eff = round(alug_mes * occ)
+        net_yield = round(((alug_eff * 12 - custo_fixo * (12 * (1 - occ))) / max(1.0, preco)) * 100, 2)
+        cashflow = round(alug_eff - parc - custo_fixo)
+        status = "folga" if cashflow >= -800 else ("atencao" if cashflow >= -2600 else "aperto")
+        out.append({
+            "scenario": name,
+            "subtitle": subtitle,
+            "cetAa": round(cet, 2),
+            "parcSac": parc,
+            "alugEfetivo": alug_eff,
+            "netYieldAa": net_yield,
+            "cashflowMes": cashflow,
+            "status": status,
+        })
+    return out
+
+
+def _build_typology_liquidity(prop: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+    qa = prop.get("qa") or {}
+    area = float(prop.get("m2Min") or 60)
+    vagas = int(prop.get("vagas") if prop.get("vagas") is not None else 1)
+    dorms = int(prop.get("dormsMin") or (1 if area <= 42 else (2 if area <= 82 else 3)))
+    walk = int(qa.get("walkScore") or 80)
+    val_diff = float((ctx.get("valuation") or {}).get("diff_pct") or 0.0)
+
+    # Typology fit: 2 dorms 55-85m2 with 1 vaga has highest resale liquidity in urban centers;
+    # studios need high walk score (>82); >=90m2 without vaga loses liquidity sharply.
+    score = 8.2
+    reasons: list[str] = []
+    if dorms == 2 and 50 <= area <= 88 and vagas >= 1:
+        score += 0.9
+        reasons.append("Tipologia 2 dorms com vaga tem a maior profundidade de demanda urbana")
+    elif area <= 45 and walk >= 82:
+        score += 0.6
+        reasons.append("Compacto em região caminhável atrai forte demanda de locação e revenda")
+    elif area >= 90 and vagas == 0:
+        score -= 1.8
+        reasons.append("Metragem familiar sem vaga reduz drasticamente o universo de compradores")
+    elif area >= 130:
+        score -= 0.7
+        reasons.append("Ticket alto / metragem ampla tende a ter giro de revenda mais cadenciado")
+    else:
+        reasons.append("Tipologia aderente ao perfil médio de demanda do bairro")
+
+    if val_diff > 10:
+        score -= 0.8
+    elif val_diff < -3:
+        score += 0.4
+
+    score = round(max(4.5, min(9.6, score)), 1)
+    months_to_sell = round(max(2.0, min(11.0, 12.5 - score * 0.95)), 1)
+    fit_label = "Alta liquidez" if score >= 8.2 else ("Liquidez moderada" if score >= 6.8 else "Giro mais lento")
+    return {
+        "fitLabel": fit_label,
+        "score": score,
+        "monthsToSell": months_to_sell,
+        "typology": f"{dorms} dorm(s) · {int(round(area))} m² · {vagas} vaga(s)",
+        "reason": reasons[0],
+    }
 
 
 class AgentCouncilOrchestrator:
@@ -79,6 +162,9 @@ class AgentCouncilOrchestrator:
             f"Destaque positivo de {top_agent.name} ({top_agent.score}/10) e ponto de atenção de {lowest_agent.name} ({lowest_agent.score}/10)."
         )
 
+        stress_test = _build_stress_test(prop, ctx)
+        typology_liquidity = _build_typology_liquidity(prop, ctx)
+
         return CouncilVerdict(
             goal=clean_goal,
             final_score=weighted_score,
@@ -91,6 +177,8 @@ class AgentCouncilOrchestrator:
             votes=votes,
             dissenting_agents=dissenting,
             agents=[r.to_dict() for r in reports],
+            stress_test=stress_test,
+            typology_liquidity=typology_liquidity,
         )
 
 

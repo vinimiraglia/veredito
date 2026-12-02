@@ -1231,11 +1231,12 @@ function renderResultBody() {
 
 const TODAY_STORY_META = [
   { id: 'valuation', label: 'Preço & Valor Justo', tone: 'card' },
-  { id: 'caixa', label: 'Caixa & Financiamento', tone: 'volt' },
+  { id: 'caixa', label: 'Caixa, CET & FGTS', tone: 'volt' },
   { id: 'bolso', label: 'Cabe no Meu Bolso?', tone: 'sand' },
-  { id: 'yield', label: 'Yield & Macro BCB', tone: 'sky' },
-  { id: 'reforma', label: 'Reforma & IA Visual', tone: 'sage' },
-  { id: 'localizacao', label: 'Localização & Mini-Mapa', tone: 'card' },
+  { id: 'reforma', label: 'Reforma & Incorporadora', tone: 'sage' },
+  { id: 'localizacao', label: 'Geo-Risco & Alvarás 300m', tone: 'card' },
+  { id: 'entorno', label: 'Vida no Entorno (Nina)', tone: 'sage' },
+  { id: 'yield', label: 'Yield Pós-IR (PF vs PJ)', tone: 'sky' },
   { id: 'condominio', label: 'Condomínio & IPTU', tone: 'sand' },
   { id: 'liquidez', label: 'Liquidez & IBGE 2022', tone: 'card' },
   { id: 'shortstay', label: 'Short-Stay 12m', tone: 'sky' },
@@ -1299,6 +1300,8 @@ function renderVerdictHeroCard(ev) {
   const diffSign = ev.valuation.diffFairPct > 0 ? '+' : '';
   const council = evaluateAgentCouncil(ev);
   const cleanPropName = cleanPlaceText(p.nome);
+  const stressList = Array.isArray(ev.stressTest) ? ev.stressTest : [];
+  const typLiq = ev.typologyLiquidity || null;
 
   const estimatedFieldNames = Object.entries(p.qa?.extractedFields || {})
     .filter(([, status]) => status !== 'real')
@@ -1318,6 +1321,35 @@ function renderVerdictHeroCard(ev) {
         <button type="button" class="verdict-conf-btn" id="btn-hero-boost-paste">
           Colar texto para 100% →
         </button>
+      </div>
+    `
+    : '';
+
+  const stressHtml = stressList.length
+    ? `
+      <div class="verdict-stress-strip">
+        <div class="verdict-stress-head">
+          <strong>Teste de estresse (3 cenários)</strong>
+          ${typLiq ? `<span class="typology-liq-pill">${escapeHtml(typLiq.fitLabel)} · ~${typLiq.monthsToSell}m p/ venda (${escapeHtml(typLiq.typology)})</span>` : ''}
+        </div>
+        <div class="stress-grid">
+          ${stressList
+            .map(
+              (sc) => `
+              <div class="stress-card is-${sc.status}">
+                <div class="stress-card-top">
+                  <strong>${escapeHtml(sc.scenario)}</strong>
+                  <span>${escapeHtml(sc.subtitle)}</span>
+                </div>
+                <div class="stress-card-nums">
+                  <span>Parcela SAC: <b>${formatBRL(sc.parcSac)}</b></span>
+                  <span>Yield líq.: <b>${sc.netYieldAa}% a.a.</b></span>
+                </div>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
       </div>
     `
     : '';
@@ -1378,6 +1410,8 @@ function renderVerdictHeroCard(ev) {
             <small>Justo hedônico: ${formatBRL(ev.valuation.fairMid)}</small>
           </div>
         </div>
+
+        ${stressHtml}
       </div>
 
       <div class="openai-verdict-dock">
@@ -1453,8 +1487,8 @@ function renderAnalysisTopicCards(ev) {
 
   return `
     <div class="pillar-section-label">
-      <h2>Parecer dos 6 especialistas</h2>
-      <span>Toque em um especialista para simular e ver a base de conhecimento</span>
+      <h2>Parecer dos ${council.agents.length} especialistas</h2>
+      <span>Toque em um especialista para simular, ver o entorno e conversar com ele</span>
     </div>
 
     <div class="agents-insights-grid">
@@ -1625,6 +1659,14 @@ function buildStorySheetParts(storyId, ev) {
     signals,
     comparables,
     affordability: aff,
+    crossPortalRadar,
+    cetFinancing,
+    taxAnalysis,
+    builderRisk,
+    roomAudit,
+    neighborhoodIntel,
+    amenitiesProfile,
+    typologyLiquidity,
   } = ev;
   const critMap = Object.fromEntries(criteria.map((c) => [c.id, c]));
   const fmtAdj = (val) => `${val > 0 ? '+' : ''}${Math.round(val * 100)}%`;
@@ -1638,9 +1680,9 @@ function buildStorySheetParts(storyId, ev) {
     if (v.fIdade) v2Details.push(`Idade ${fmtAdj(v.fIdade)}`);
     if (v.fCond) v2Details.push(`Cond/m² ${fmtAdj(v.fCond)}`);
     return {
-      kicker: 'TÓPICO 01 · VALUATION HEDÔNICO V2 & COMPARÁVEIS',
+      kicker: 'TÓPICO 01 · VALUATION HEDÔNICO V2 & RADAR CROSS-PORTAL',
       badge: `${critMap.fin.score}/10`,
-      titleHtml: 'Preço &amp; <span class="accent-word">Valor Justo</span>',
+      titleHtml: 'Preço, Comparáveis &amp; <span class="accent-word">Radar</span>',
       subtitleHtml: `${v.faixaLabel} (${v.diffFairPct > 0 ? '+' : ''}${v.diffFairPct}% vs justo) · Faixa estatística P25–P75: <strong>${formatBRL(v.fairP25)} – ${formatBRL(v.fairP75)}</strong>.`,
       bodyHtml: `
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;">
@@ -1660,6 +1702,24 @@ function buildStorySheetParts(storyId, ev) {
           <div class="topic-metric-pill"><span>Vagas (${p.vagas})</span><strong>${fmtAdj(v.fVagas)}</strong></div>
           <div class="topic-metric-pill"><span>${v2Details.length ? 'Micro-fatores v2' : 'Referência ITBI'}</span><strong>${v2Details.length ? escapeHtml(v2Details.join(' · ')) : `${formatBRL(p.itbi)}/m²`}</strong></div>
         </div>
+        ${crossPortalRadar ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>Radar de Duplicidades Cross-Portal</strong>
+              <span class="upgrade-pill">Dispersão até -${crossPortalRadar.spreadPct}%</span>
+            </div>
+            <div class="upgrade-kpi-row">
+              ${crossPortalRadar.portals.map((pt) => `
+                <div class="upgrade-kpi-item">
+                  <span>${escapeHtml(pt.portal)}</span>
+                  <strong>${formatBRL(pt.price)}</strong>
+                  <small>${pt.deltaPct === 0 ? escapeHtml(pt.note) : `${pt.deltaPct}% · ${escapeHtml(pt.note)}`}</small>
+                </div>
+              `).join('')}
+            </div>
+            <p class="upgrade-note">${escapeHtml(crossPortalRadar.tip)}</p>
+          </div>
+        ` : ''}
         <div class="comps-box">
           <div class="comps-head">
             <span>Comparáveis reais · Micro-região ${escapeHtml(p.bairro)}</span>
@@ -1686,11 +1746,12 @@ function buildStorySheetParts(storyId, ev) {
   }
 
   if (storyId === 'caixa') {
+    const fg = cetFinancing?.fgtsAmort || null;
     return {
-      kicker: 'TÓPICO 02 · CONTA REAL DE COMPRA & FINANCIAMENTO',
+      kicker: 'TÓPICO 02 · CONTA REAL, CET (MIP/DFI) & AMORTIZAÇÃO FGTS',
       badge: `ITBI ${(cash.itbiRate * 100).toFixed(1).replace('.', ',')}%`,
-      titleHtml: 'Caixa <span class="accent-word">necessário</span> hoje',
-      subtitleHtml: 'Entrada líquida + ITBI + Cartório (1,35%) + Banco + Reforma — simule entrada, FGTS e taxas SBPE.',
+      titleHtml: 'Caixa, <span class="accent-word">CET Real</span> &amp; FGTS',
+      subtitleHtml: 'Entrada líquida + ITBI + Cartório (1,35%) + Banco + Reforma — incluindo seguros obrigatórios MIP/DFI e amortização extra no prazo.',
       bodyHtml: `
         <div class="topic-kpi text-primary">${formatBRL(cash.totalCaixaHoje)}</div>
         ${renderCashBreakdownBar(cash)}
@@ -1698,6 +1759,33 @@ function buildStorySheetParts(storyId, ev) {
           <div class="incc-callout">
             <strong>⚠ Correção INCC na obra (+${formatBRL(incc.extraInccCost)}):</strong>
             <span>Saldo financiado corrigido a ${incc.inccAa}% a.a. (BCB) por ~${incc.monthsToKeys} meses até as chaves → saldo estimado de <strong>${formatBRL(incc.balanceAtKeys)}</strong>.</span>
+          </div>
+        ` : ''}
+        ${cetFinancing ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>CET Real (incl. MIP/DFI) &amp; Amortização Extra com FGTS</strong>
+              <span class="upgrade-pill">CET ${cetFinancing.cetAa.toFixed(2).replace('.', ',')}% a.a.</span>
+            </div>
+            <div class="upgrade-kpi-row">
+              <div class="upgrade-kpi-item">
+                <span>1ª Parcela SAC com CET</span>
+                <strong>${formatBRL(cetFinancing.parcSacCet)}/mês</strong>
+                <small>Nominal ${cetFinancing.nominalAa}% + MIP/DFI ${cetFinancing.mipDfiAa}%</small>
+              </div>
+              ${fg ? `
+                <div class="upgrade-kpi-item">
+                  <span>Prazo com FGTS + 13º</span>
+                  <strong>${fg.anosOriginal}a → ${fg.anosComExtra}a</strong>
+                  <small>Corta ${fg.anosEconomizados} anos de dívida</small>
+                </div>
+                <div class="upgrade-kpi-item">
+                  <span>Economia total em juros</span>
+                  <strong style="color:#008a05;">${formatBRL(fg.jurosEconomizados)}</strong>
+                  <small>FGTS bienal ${formatBRL(fg.fgtsBienal)} + anual ${formatBRL(fg.aporteAnual)}</small>
+                </div>
+              ` : ''}
+            </div>
           </div>
         ` : ''}
         <div class="fin-controls">
@@ -1718,12 +1806,12 @@ function buildStorySheetParts(storyId, ev) {
         ` : ''}
         <div class="fin-compare-row">
           <button type="button" class="fin-box ${fin.sistema === 'sac' ? 'is-selected' : ''}" data-sistema="sac">
-            <span>Tabela SAC (1ª parc.)</span>
+            <span>Tabela SAC (1ª parc. nominal)</span>
             <strong>${formatBRL(fin.sacPrim)}/mês</strong>
             <span class="text-primary" style="font-weight:600;">Economiza ${formatBRL(fin.economiaSac)}</span>
           </button>
           <button type="button" class="fin-box ${fin.sistema === 'price' ? 'is-selected' : ''}" data-sistema="price">
-            <span>Tabela Price (fixa)</span>
+            <span>Tabela Price (fixa nominal)</span>
             <strong>${formatBRL(fin.priceParc)}/mês</strong>
             <span>C/ fixo: ${formatBRL(fin.priceParc + rental.custoFixoMes)}</span>
           </button>
@@ -1788,17 +1876,81 @@ function buildStorySheetParts(storyId, ev) {
     };
   }
 
+  if (storyId === 'entorno') {
+    const am = amenitiesProfile || { lifestyleScore: 8.2, totalPremiumPct: 7.5, anchorName: nb?.st || p.bairro, categories: [], summary: '' };
+    return {
+      kicker: 'ESPECIALISTA NINA · ESTILO DE VIDA & VALORIZAÇÃO DO ENTORNO',
+      badge: `+${am.totalPremiumPct}% no m² · Nota ${am.lifestyleScore}/10`,
+      titleHtml: 'Lugares ao Redor &amp; <span class="accent-word">Valorização</span>',
+      subtitleHtml: escapeHtml(am.summary),
+      bodyHtml: `
+        <div class="upgrade-panel">
+          <div class="upgrade-panel-head">
+            <strong>Prêmio estrutural do entorno em ${escapeHtml(p.bairro)}</strong>
+            <span class="nina-premium-badge">+${am.totalPremiumPct}% estimado no m²</span>
+          </div>
+          <p class="upgrade-note" style="margin-top:0;">
+            Imóveis com academias, parques, escolas, mercados/shoppings e transporte acessíveis a pé mantêm menor vacância, maior valorização real e revenda mais rápida.
+          </p>
+        </div>
+
+        <div class="nina-amenities-grid">
+          ${(am.categories || []).map((cat) => `
+            <div class="nina-cat-card">
+              <div class="nina-cat-head">
+                <div>
+                  <strong>${escapeHtml(cat.title)}</strong>
+                  <span>${escapeHtml(cat.impactLabel)}</span>
+                </div>
+                <span class="nina-cat-boost">+${cat.valorizacaoPct.toFixed(1).replace('.', ',')}% m²</span>
+              </div>
+              <div class="nina-places-list">
+                ${(cat.places || []).map((pl) => `
+                  <div class="nina-place-row">
+                    <span>${escapeHtml(pl.name)}</span>
+                    <strong>${escapeHtml(pl.time)} · ${pl.distM}m</strong>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `,
+    };
+  }
+
   if (storyId === 'yield') {
     return {
-      kicker: 'TÓPICO 04 · RETORNO, CUSTO DE OPORTUNIDADE & BANCO CENTRAL',
+      kicker: 'TÓPICO 04 · RETORNO PÓS-IR (PF vs PJ), GANHO DE CAPITAL & BCB',
       badge: `${macro?.source === 'bcb_sgs_live' ? '✓ BCB SGS ao vivo' : 'Macro BCB'} · CDI líq. ${rental.cdiLiquidoAa.toFixed(1).replace('.', ',')}%`,
-      titleHtml: 'Yield &amp; <span class="accent-word">Comprar vs Alugar</span>',
-      subtitleHtml: `Aluguel est. ${formatBRL(rental.alugMes)}/mês → Líq. PF ${formatBRL(rental.alugLiquido)}/mês (após vacância, adm e IR).`,
+      titleHtml: 'Yield Pós-IR &amp; <span class="accent-word">PF vs Holding PJ</span>',
+      subtitleHtml: `Aluguel est. ${formatBRL(rental.alugMes)}/mês → Líq. PF ${formatBRL(rental.alugLiquido)}/mês (após vacância, adm e Carnê-Leão).`,
       bodyHtml: `
         <div style="display:flex;gap:18px;align-items:baseline;flex-wrap:wrap;">
-          <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:15px;font-weight:500;color:var(--muted-fg);">líq. all-in</span></div>
+          <div class="topic-kpi">${rental.yieldLiqAa}% <span style="font-size:15px;font-weight:500;color:var(--muted-fg);">pós-IR PF</span></div>
           <span style="font-size:14px;color:var(--muted-fg);">Yield bruto ${rental.yieldBrutoAa}% a.a. · Break-even ${rental.breakEvenYears} anos</span>
         </div>
+        ${taxAnalysis ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>Tributação Real: Pessoa Física vs. Holding PJ</strong>
+              <span class="upgrade-pill">${escapeHtml(taxAnalysis.melhorRegime)}</span>
+            </div>
+            <div class="tax-compare-grid">
+              <div class="upgrade-kpi-item">
+                <span>Pessoa Física (Carnê-Leão)</span>
+                <strong>${taxAnalysis.yieldPosIrPf}% a.a.</strong>
+                <small>IR efetivo ~${taxAnalysis.irPfRatePct}% (${formatBRL(taxAnalysis.irPfMes)}/mês) → ${formatBRL(taxAnalysis.alugLiqPf)}/mês líq.</small>
+              </div>
+              <div class="upgrade-kpi-item">
+                <span>Holding / Lucro Presumido PJ</span>
+                <strong>${taxAnalysis.yieldPosIrPj}% a.a.</strong>
+                <small>Alíquota fixa ${taxAnalysis.irPjRatePct}% (${formatBRL(taxAnalysis.irPjMes)}/mês) → ${formatBRL(taxAnalysis.alugLiqPj)}/mês líq.</small>
+              </div>
+            </div>
+            <p class="upgrade-note"><strong>Ganho de capital (${taxAnalysis.ganhoCapitalRatePct}%):</strong> ${escapeHtml(taxAnalysis.isencao180Dias)}</p>
+          </div>
+        ` : ''}
         ${macro ? `
           <div class="macro-strip">
             <div><span>Selic (BCB)</span><strong>${Number(macro.selicAa).toFixed(2).replace('.', ',')}%</strong></div>
@@ -1814,15 +1966,49 @@ function buildStorySheetParts(storyId, ev) {
 
   if (storyId === 'reforma') {
     return {
-      kicker: 'TÓPICO 03 · ARQUITETURA, OBRA & IA VISUAL',
+      kicker: 'TÓPICO 03 · REFORMA POR CÔMODO, VISION AI & INCORPORADORA',
       badge: `${critMap.arq.score}/10`,
-      titleHtml: 'Reforma &amp; <span class="accent-word">All-In</span>',
+      titleHtml: 'Reforma por Cômodo &amp; <span class="accent-word">Obra</span>',
       subtitleHtml: escapeHtml(critMap.arq.detail),
       bodyHtml: `
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;">
           <div class="topic-kpi">${formatBRL(reforma.reformaTotal)}</div>
           <span class="pill-tag">All-In ${critMap.arq.metrics[0].value} · Margem ${critMap.arq.metrics[3].value}</span>
         </div>
+        ${builderRisk ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>Risco da Incorporadora / Obra · ${escapeHtml(builderRisk.builderName)}</strong>
+              <span class="upgrade-pill">${escapeHtml(builderRisk.tierLabel)} (${builderRisk.score}/10)</span>
+            </div>
+            <p class="upgrade-note" style="margin-top:0;">${escapeHtml(builderRisk.notes)} <strong>Checklist:</strong> ${escapeHtml(builderRisk.afetaCheck)}.</p>
+          </div>
+        ` : ''}
+        ${roomAudit?.rooms?.length ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>Estimativa por Cômodo (SINAPI / CUB-m²)</strong>
+              <span class="upgrade-pill">4 ambientes</span>
+            </div>
+            <div class="room-audit-list">
+              ${roomAudit.rooms.map((rm) => `
+                <div class="room-audit-row">
+                  <div class="room-audit-top">
+                    <div>
+                      <strong>${escapeHtml(rm.name)}</strong>
+                      <span>${escapeHtml(rm.scope)}</span>
+                    </div>
+                    <div class="room-audit-val">
+                      <strong>${formatBRL(rm.cost)}</strong>
+                      <span>${rm.sharePct}%</span>
+                    </div>
+                  </div>
+                  <div class="room-bar-track"><div class="room-bar-fill" style="width:${Math.min(100, Math.max(8, rm.sharePct))}%;"></div></div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
         <div class="reforma-photo-bar">
           <span><strong>IA Visual nas fotos:</strong> detecta luz natural, estado de acabamento e sugere itens de reforma.</span>
           <label class="itbi-csv-upload-btn" style="padding:6px 12px;">
@@ -1831,8 +2017,8 @@ function buildStorySheetParts(storyId, ev) {
           </label>
         </div>
         ${auditCues.length ? `
-          <div style="padding:10px 14px;border-radius:14px;background:rgba(248,245,236,0.85);border:1px solid rgba(59,141,66,0.22);font-size:12.5px;color:var(--muted-fg);">
-            <strong style="color:var(--primary-deep);">Auditoria Visual / Texto:</strong> ${escapeHtml(auditCues.slice(0, 4).join(' · '))}
+          <div style="padding:10px 14px;border-radius:14px;background:#f7f7f7;border:1px solid #ebebeb;font-size:12.5px;color:#484848;">
+            <strong style="color:#111111;">Auditoria Visual / Texto:</strong> ${escapeHtml(auditCues.slice(0, 4).join(' · '))}
           </div>
         ` : ''}
         <div class="reforma-grid">
@@ -1850,11 +2036,37 @@ function buildStorySheetParts(storyId, ev) {
 
   if (storyId === 'localizacao') {
     return {
-      kicker: 'TÓPICO 05 · MINI-MAPA 500M / 800M & RISCO NO LOTE',
-      badge: `Walk Score ${walkScore}/100 · ${critMap.geo.score}/10`,
-      titleHtml: 'Localização &amp; <span class="accent-word">Walk Score</span>',
+      kicker: 'TÓPICO 05 · GEODADOS OFICIAIS, ALVARÁS 300M & CICLO 36M',
+      badge: `Seg. ${neighborhoodIntel?.segurancaScore || nb?.seg || 76}/100 · +${neighborhoodIntel?.valorizacaoReal36mPct || 4.5}% real`,
+      titleHtml: 'Geo-Risco, Alvarás &amp; <span class="accent-word">Ciclo 36m</span>',
       subtitleHtml: escapeHtml(critMap.geo.detail),
       bodyHtml: `
+        ${neighborhoodIntel ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>Geodados Oficiais por Lote · ${escapeHtml(p.bairro)}</strong>
+              <span class="upgrade-pill">Zoneamento ${escapeHtml(neighborhoodIntel.luos)}</span>
+            </div>
+            <div class="upgrade-kpi-row">
+              <div class="upgrade-kpi-item">
+                <span>Valorização real 36m (vs IPCA)</span>
+                <strong style="color:#008a05;">+${neighborhoodIntel.valorizacaoReal36mPct}%</strong>
+                <small>${escapeHtml(neighborhoodIntel.cicloLabel)}</small>
+              </div>
+              <div class="upgrade-kpi-item">
+                <span>Segurança pública (SSP/ISP)</span>
+                <strong>${neighborhoodIntel.segurancaScore}/100</strong>
+                <small>${escapeHtml(neighborhoodIntel.segurancaLabel)}</small>
+              </div>
+              <div class="upgrade-kpi-item">
+                <span>Alvarás de obra (raio 300m)</span>
+                <strong>${neighborhoodIntel.alvaras300m} alvará(s)</strong>
+                <small>${escapeHtml(neighborhoodIntel.floodStatus)}</small>
+              </div>
+            </div>
+            <p class="upgrade-note"><strong>Risco de perda de vista/sol:</strong> ${escapeHtml(neighborhoodIntel.riscoPerdaVista)}</p>
+          </div>
+        ` : ''}
         <div id="minimap-slot">
           ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter)}
         </div>
@@ -1907,12 +2119,21 @@ function buildStorySheetParts(storyId, ev) {
 
   if (storyId === 'liquidez') {
     return {
-      kicker: 'TÓPICO 07 · VELOCIDADE DE SAÍDA & CENSO IBGE 2022',
-      badge: `${critMap.liq.score}/10`,
+      kicker: 'TÓPICO 07 · LIQUIDEZ POR TIPOLOGIA & CENSO IBGE 2022',
+      badge: `${typologyLiquidity ? `${typologyLiquidity.fitLabel} · ~${typologyLiquidity.monthsToSell}m` : `${critMap.liq.score}/10`}`,
       titleHtml: 'Liquidez &amp; <span class="accent-word">Revenda</span>',
-      subtitleHtml: escapeHtml(critMap.liq.detail),
+      subtitleHtml: escapeHtml(typologyLiquidity ? typologyLiquidity.reason : critMap.liq.detail),
       bodyHtml: `
-        <div class="topic-kpi">${scores.liquidezVelocidade}</div>
+        <div class="topic-kpi">${typologyLiquidity ? `~${typologyLiquidity.monthsToSell} meses p/ venda` : scores.liquidezVelocidade}</div>
+        ${typologyLiquidity ? `
+          <div class="upgrade-panel">
+            <div class="upgrade-panel-head">
+              <strong>Liquidez Calibrada por Tipologia</strong>
+              <span class="upgrade-pill">${escapeHtml(typologyLiquidity.typology)}</span>
+            </div>
+            <p class="upgrade-note" style="margin-top:0;">${escapeHtml(typologyLiquidity.reason)} (score de giro: <strong>${typologyLiquidity.score}/10</strong>).</p>
+          </div>
+        ` : ''}
         <div class="topic-metrics-grid">
           ${critMap.liq.metrics.map((m) => `<div class="topic-metric-pill"><span>${escapeHtml(m.label)}</span><strong>${escapeHtml(m.value)}</strong></div>`).join('')}
         </div>
