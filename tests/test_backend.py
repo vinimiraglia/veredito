@@ -451,4 +451,24 @@ def test_specialist_agent_council_and_knowledge_bases(tmp_path):
     assert julia["stance"] == "alerta"
     assert council_risk["tier"] == "caution"
 
+    # 4. Grounded live chat with specialist agents (Val & Júlia)
+    chat_val = client.post(
+        "/api/agents/chat",
+        json={"agentId": "val", "message": "Qual oferta devo fazer?", "property": prop, "goal": "moradia"},
+    )
+    assert chat_val.status_code == 200
+    body_val = chat_val.json()
+    assert body_val["ok"] is True
+    assert body_val["agentId"] == "val"
+    assert "R$" in body_val["reply"]
+    assert len(body_val["sources"]) >= 2
+
+    chat_julia = client.post(
+        "/api/agents/chat",
+        json={"agentId": "julia", "message": "O que checar na matrícula antes do sinal?", "property": prop_risk, "goal": "moradia"},
+    )
+    assert chat_julia.status_code == 200
+    assert "Penhora" in chat_julia.json()["reply"]
+
+
 

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .agents import get_agent_roster_payload, run_agent_council
+from .agents import chat_with_specialist, get_agent_roster_payload, run_agent_council
 from .benchmarks import (
     ALL_BENCHMARKS_BY_SLUG,
     GRANULAR_NEIGHBORHOODS,
@@ -35,8 +35,8 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 app = FastAPI(
     title="Veredito — Motor de Decisão Imobiliária",
-    version="2.2.0",
-    description="Conselho de 6 agentes especialistas com bases de conhecimento dedicadas, extração por URL/texto/CEP, 144 bairros auditados, BCB SGS ao vivo e links Open Graph.",
+    version="2.3.0",
+    description="Conselho de 6 agentes especialistas 3D com chat fundamentado em bases de conhecimento dedicadas, extração por URL/texto/CEP, 144 bairros auditados, BCB SGS ao vivo e links Open Graph.",
 )
 
 app.add_middleware(
@@ -68,6 +68,16 @@ class AgentCouncilRequest(BaseModel):
     macro: dict[str, Any] | None = Field(default=None)
 
 
+class AgentChatRequest(BaseModel):
+    agentId: str = Field(..., min_length=2, description="val | caco | bia | leo | rafa | julia")
+    message: str = Field(..., min_length=2, max_length=800, description="Pergunta do comprador")
+    property: dict[str, Any] = Field(..., description="Objeto do imóvel")
+    goal: str = Field(default="moradia", description="moradia | investimento")
+    history: list[dict[str, str]] = Field(default_factory=list)
+    buyerBudget: dict[str, Any] | None = Field(default=None)
+    macro: dict[str, Any] | None = Field(default=None)
+
+
 @app.get("/health")
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
@@ -75,7 +85,7 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "veredito",
-        "version": "2.1.0",
+        "version": "2.3.0",
         "poles": len(REGIONAL_POLES),
         "neighborhoods": len(GRANULAR_NEIGHBORHOODS),
         **stats,
@@ -116,6 +126,21 @@ async def analyze_with_agents(req: AgentCouncilRequest) -> dict[str, Any]:
         macro=macro,
     )
     return {"ok": True, "council": council}
+
+
+@app.post("/api/agents/chat")
+async def chat_with_agent_endpoint(req: AgentChatRequest) -> dict[str, Any]:
+    """Grounded chat with one of the 6 Veredito specialist agents (LLM if configured, deterministic KB fallback otherwise)."""
+    macro = req.macro or await fetch_live_macro(db=db, force_refresh=False)
+    return await chat_with_specialist(
+        agent_id=req.agentId,
+        message=req.message,
+        prop=req.property,
+        goal=req.goal,
+        history=req.history,
+        buyer_budget=req.buyerBudget,
+        macro=macro,
+    )
 
 
 @app.post("/api/analyze-url")

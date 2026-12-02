@@ -30,7 +30,8 @@ import { parseListingText } from './engine/textExtractor.js';
 import { auditDocumentText, SAMPLE_DOCUMENTS } from './engine/docAudit.js';
 import { buildStreetHeatmap, parseItbiCsvText } from './engine/itbiRegistry.js';
 import { AGENT_ROSTER, evaluateAgentCouncil, getAgentByStoryId } from './engine/agents.js';
-import { renderDotMascot } from './components/mascots.js';
+import { askSpecialistAgent, getSpecialistPrompts } from './engine/agentChat.js';
+import { renderDotMascot, stanceToWobnimoState } from './components/mascots.js';
 import {
   renderFairPriceGauge,
   renderCashBreakdownBar,
@@ -81,6 +82,8 @@ const state = {
   offerDiscountPct: null,
   compareList: [],
   history: [],
+  agentChats: {},
+  sheetSpeakTimer: null,
   globe: null,
   toastTimer: null,
 };
@@ -1460,6 +1463,35 @@ function renderAnalysisTopicCards(ev) {
   `;
 }
 
+function agentChatKey(prop, agentId) {
+  return `${propertyStorageKey(prop)}::${agentId}`;
+}
+
+function renderSheetChatMessages(messages, agentName) {
+  if (!messages || !messages.length) return '';
+  return messages
+    .map((m) => {
+      if (m.role === 'user') {
+        return `<div class="sheet-msg is-user"><div class="sheet-msg-bubble">${escapeHtml(m.content)}</div></div>`;
+      }
+      const engineBadge =
+        m.engine === 'openai'
+          ? 'OpenAI + Base auditada'
+          : m.engine === 'gemini'
+          ? 'Gemini + Base auditada'
+          : 'Base auditada';
+      return `
+        <div class="sheet-msg is-agent">
+          <div class="sheet-msg-bubble">
+            <p>${escapeHtml(m.content)}</p>
+            <span class="sheet-msg-source">${escapeHtml(agentName)} · ${engineBadge}${m.sources?.length ? ` (${escapeHtml(m.sources.slice(0, 2).join(' · '))})` : ''}</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
 function renderActiveStorySheet(ev, opts = {}) {
   const slot = document.getElementById('today-story-content');
   const panel = document.getElementById('today-story-panel');
@@ -1475,6 +1507,9 @@ function renderActiveStorySheet(ev, opts = {}) {
   const council = evaluateAgentCouncil(ev);
   const ownerDef = getAgentByStoryId(meta.id);
   const owner = council.agents.find((a) => a.id === ownerDef.id) || council.agents[0];
+  const chatKey = agentChatKey(ev.property, owner.id);
+  const chatMessages = state.agentChats[chatKey] || [];
+  const quickPrompts = getSpecialistPrompts(owner.id, ev);
 
   const subTabsHtml =
     owner.stories.length > 1
@@ -1496,7 +1531,7 @@ function renderActiveStorySheet(ev, opts = {}) {
   slot.innerHTML = `
     <div class="openai-sheet-banner">
       <div class="sheet-agent-header">
-        <div class="sheet-agent-mascot" style="background:${owner.accentSoft};">
+        <div class="sheet-agent-mascot" id="sheet-mascot-wrap" data-agent-id="${owner.id}" data-base-stance="${owner.stance}">
           ${renderDotMascot(owner.mascotId, { size: 92, stance: owner.stance, interactive: true })}
         </div>
         <div class="sheet-agent-meta">
@@ -1517,6 +1552,43 @@ function renderActiveStorySheet(ev, opts = {}) {
       <h2 class="today-story-title today-story-title-lg" id="today-sheet-title" style="margin-top:14px;">${detail.titleHtml}</h2>
       <p class="sheet-agent-quote">“${escapeHtml(owner.opinion)}”</p>
       ${subTabsHtml}
+
+      <!-- LIVE GROUNDED CHAT WITH THIS 3D SPECIALIST -->
+      <section class="sheet-chat-dock" aria-label="Conversar com ${escapeHtml(owner.name)}">
+        <div class="sheet-chat-head">
+          <strong>Perguntar para ${escapeHtml(owner.name)}</strong>
+          <span class="sheet-chat-status" id="sheet-chat-status">Base auditada ativa</span>
+        </div>
+
+        <div class="sheet-chat-thread" id="sheet-chat-thread" ${chatMessages.length ? '' : 'hidden'}>
+          ${renderSheetChatMessages(chatMessages, owner.name)}
+        </div>
+
+        <div class="sheet-chat-prompts" id="sheet-chat-prompts">
+          ${quickPrompts
+            .map(
+              (prompt) => `
+                <button type="button" class="sheet-prompt-chip" data-agent-prompt="${escapeHtml(prompt)}">
+                  ${escapeHtml(prompt)}
+                </button>
+              `
+            )
+            .join('')}
+        </div>
+
+        <form class="sheet-chat-form" id="sheet-chat-form" data-agent-id="${owner.id}" data-agent-name="${escapeHtml(owner.name)}" autocomplete="off">
+          <input
+            type="text"
+            id="sheet-chat-input"
+            class="sheet-chat-input"
+            placeholder="Tire uma dúvida sobre ${escapeHtml(owner.role.toLowerCase())} deste imóvel..."
+            aria-label="Perguntar para ${escapeHtml(owner.name)}"
+          />
+          <button type="submit" class="sheet-chat-send" id="sheet-chat-send" aria-label="Enviar pergunta">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </button>
+        </form>
+      </section>
     </div>
 
     <div class="today-sheet-body">
@@ -2228,6 +2300,111 @@ function bindDynamicTabEvents() {
     btn.onclick = () => {
       const targetId = btn.getAttribute('data-sheet-nav');
       if (targetId) openStorySheet(targetId);
+    };
+  });
+
+  // Live Grounded Chat with the active 3D Specialist (Wobnimo listening -> thinking -> speaking)
+  const chatForm = document.getElementById('sheet-chat-form');
+  const chatInput = document.getElementById('sheet-chat-input');
+  const chatThread = document.getElementById('sheet-chat-thread');
+  const chatStatus = document.getElementById('sheet-chat-status');
+  const chatSend = document.getElementById('sheet-chat-send');
+  const mascotWrap = document.getElementById('sheet-mascot-wrap');
+
+  const setSheetMascotState = (wobState, statusText) => {
+    const wobEl = mascotWrap?.querySelector('wobnimo-mascot');
+    if (wobEl && wobState) wobEl.setAttribute('state', wobState);
+    if (chatStatus && statusText) chatStatus.textContent = statusText;
+  };
+
+  const resetSheetMascotMood = () => {
+    const baseStance = mascotWrap?.getAttribute('data-base-stance') || 'aprova';
+    setSheetMascotState(stanceToWobnimoState(baseStance), 'Base auditada ativa');
+  };
+
+  const sendSpecialistQuestion = async (rawQuestion) => {
+    const question = String(rawQuestion || '').trim();
+    if (!question || !chatForm) return;
+    const agentId = chatForm.getAttribute('data-agent-id') || 'val';
+    const agentName = chatForm.getAttribute('data-agent-name') || 'Especialista';
+    const key = agentChatKey(ev.property, agentId);
+    const list = state.agentChats[key] ? [...state.agentChats[key]] : [];
+
+    list.push({ role: 'user', content: question });
+    state.agentChats[key] = list;
+
+    if (chatInput) chatInput.value = '';
+    if (chatSend) chatSend.disabled = true;
+    if (chatThread) {
+      chatThread.hidden = false;
+      chatThread.innerHTML =
+        renderSheetChatMessages(list, agentName) +
+        `<div class="sheet-msg is-agent is-typing"><div class="sheet-msg-bubble">${escapeHtml(agentName)} está consultando a base de conhecimento...</div></div>`;
+      chatThread.scrollTop = chatThread.scrollHeight;
+    }
+
+    if (state.sheetSpeakTimer) {
+      clearTimeout(state.sheetSpeakTimer);
+      state.sheetSpeakTimer = null;
+    }
+    setSheetMascotState('thinking', `${agentName} pensando...`);
+
+    const minDelay = new Promise((r) => setTimeout(r, 380));
+    const [result] = await Promise.all([
+      askSpecialistAgent({
+        agentId,
+        message: question,
+        ev,
+        history: list.slice(0, -1),
+        buyerBudget: state.buyerBudget,
+        macro: state.macro,
+      }),
+      minDelay,
+    ]);
+
+    list.push({
+      role: 'assistant',
+      content: result.reply,
+      engine: result.engine,
+      sources: result.sources,
+    });
+    state.agentChats[key] = list;
+
+    if (chatThread) {
+      chatThread.hidden = false;
+      chatThread.innerHTML = renderSheetChatMessages(list, agentName);
+      chatThread.scrollTop = chatThread.scrollHeight;
+    }
+    if (chatSend) chatSend.disabled = false;
+
+    setSheetMascotState('speaking', `${agentName} respondendo...`);
+    state.sheetSpeakTimer = setTimeout(() => {
+      resetSheetMascotMood();
+    }, 2600);
+  };
+
+  if (chatInput) {
+    chatInput.onfocus = () => setSheetMascotState('listening', 'Ouvindo sua pergunta...');
+    chatInput.oninput = () => {
+      if (chatInput.value.trim()) setSheetMascotState('listening', 'Ouvindo sua pergunta...');
+      else resetSheetMascotMood();
+    };
+    chatInput.onblur = () => {
+      if (!chatSend?.disabled && !state.sheetSpeakTimer) resetSheetMascotMood();
+    };
+  }
+
+  if (chatForm) {
+    chatForm.onsubmit = (e) => {
+      e.preventDefault();
+      sendSpecialistQuestion(chatInput?.value);
+    };
+  }
+
+  document.querySelectorAll('[data-agent-prompt]').forEach((chip) => {
+    chip.onclick = () => {
+      const q = chip.getAttribute('data-agent-prompt');
+      if (q) sendSpecialistQuestion(q);
     };
   });
 
