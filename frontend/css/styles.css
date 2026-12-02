@@ -4897,13 +4897,543 @@ body.is-home .magie-header {
   background: #111111;
 }
 
+/* ==========================================================================
+   V9: INTERACTIVE MAP (AIRBNB CARTO), COUNCIL ROUNDTABLE, LIFESTYLE PROFILE,
+       LIVE CET/FGTS SLIDERS & 7-AGENT COMPARATOR VOTES (MONOCHROME #111111)
+   ========================================================================== */
+
+/* Pillar 1 — Interactive Airbnb Monochrome Map */
+.imap-airbnb .minimap-chip {
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  color: #484848;
+  font-weight: 500;
+}
+
+.imap-airbnb .minimap-chip.is-active {
+  background: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.imap-airbnb .minimap-source-pill {
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  color: #6a6a6a;
+}
+
+.imap-stage {
+  position: relative;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.imap-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.imap-svg.is-dragging {
+  cursor: grabbing;
+}
+
+.imap-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.imap-ctrl-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid #dddddd;
+  background: rgba(255, 255, 255, 0.96);
+  color: #111111;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.imap-ctrl-btn:hover {
+  background: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.imap-ctrl-reset {
+  font-size: 14px;
+}
+
+.imap-hud-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: #ffffff;
+  border-top: 1px solid #ebebeb;
+}
+
+.imap-hud-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.imap-hud-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: #111111;
+  background: #f7f7f7;
+  border: 1px solid #e5e5e5;
+  border-radius: 999px;
+  padding: 2px 9px;
+  flex-shrink: 0;
+}
+
+.imap-hud-main strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.imap-hud-meta {
+  font-size: 12.5px;
+  color: #6a6a6a;
+  font-weight: 500;
+}
+
+/* Pillar 2 — Mesa Redonda (Council Roundtable Debate Card) */
+.roundtable-card {
+  margin-top: 28px;
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  padding: 26px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.roundtable-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.roundtable-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #111111;
+}
+
+.roundtable-head p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #6a6a6a;
+}
+
+.roundtable-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: #484848;
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+
+.roundtable-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.roundtable-prompt-chip {
+  appearance: none;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #222222;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.roundtable-prompt-chip:hover {
+  background: #f7f7f7;
+  border-color: #111111;
+}
+
+.roundtable-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px 6px 18px;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.roundtable-form:focus-within {
+  border-color: #111111;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
+}
+
+.roundtable-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font-size: 14.5px;
+  color: #111111;
+  padding: 6px 0;
+}
+
+.roundtable-input::placeholder {
+  color: #717171;
+}
+
+.roundtable-submit {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #111111;
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 9px 18px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease;
+}
+
+.roundtable-submit:hover {
+  background: #000000;
+}
+
+.roundtable-submit:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
+.roundtable-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #ebebeb;
+}
+
+.roundtable-question-pill {
+  align-self: flex-end;
+  background: #111111;
+  color: #ffffff;
+  border-radius: 14px 14px 4px 14px;
+  padding: 9px 15px;
+  font-size: 14px;
+  font-weight: 500;
+  max-width: 85%;
+}
+
+.roundtable-turn {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.roundtable-turn-mascot {
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.roundtable-turn-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.roundtable-turn-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.roundtable-turn-head strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.roundtable-turn-head span.rt-role {
+  font-size: 12.5px;
+  color: #6a6a6a;
+  font-weight: 400;
+}
+
+.roundtable-turn-body p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #222222;
+}
+
+.roundtable-synthesis {
+  background: #ffffff;
+  border: 1px solid #111111;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #111111;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Pillar 3A — Nina Personalizable Lifestyle Profile Chips */
+.lifestyle-prefs-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lifestyle-prefs-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #484848;
+}
+
+.lifestyle-prefs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lifestyle-chip {
+  appearance: none;
+  background: #ffffff;
+  border: 1px solid #dddddd;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #222222;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.lifestyle-chip:hover {
+  border-color: #111111;
+  background: #f7f7f7;
+}
+
+.lifestyle-chip.is-active {
+  background: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.nina-cat-card.is-priority {
+  border-color: #111111;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.nina-priority-tag {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffffff;
+  background: #111111;
+  border-radius: 999px;
+  padding: 2px 7px;
+  vertical-align: middle;
+}
+
+/* Pillar 3B — Caco Live CET / FGTS Amortization Sliders */
+.caco-sliders-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid #e5e5e5;
+}
+
+.caco-slider-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.caco-slider-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.caco-slider-top span {
+  color: #6a6a6a;
+}
+
+.caco-slider-top strong {
+  color: #111111;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.caco-slider-box input[type="range"] {
+  width: 100%;
+  accent-color: #111111;
+  cursor: pointer;
+}
+
+/* Pillar 3C — Comparar Tab 7-Specialist Votes */
+.compare-council-card {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.compare-tally-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.compare-tally-pill {
+  font-size: 13px;
+  font-weight: 600;
+  color: #484848;
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+
+.compare-tally-pill.is-leader {
+  background: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+.compare-votes-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.compare-vote-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #f7f7f7;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.compare-vote-row:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.compare-vote-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.compare-vote-agent strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.compare-vote-agent span {
+  font-size: 12px;
+  color: #6a6a6a;
+}
+
+.compare-vote-pick {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.compare-vote-pick strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111111;
+}
+
+.compare-vote-pick span {
+  font-size: 12px;
+  color: #6a6a6a;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 820px) {
   .magie-header { padding: 12px 20px; }
   .home-google-shell { padding: 100px 20px 56px; }
   .openai-verdict-body, .openai-verdict-dock { padding: 24px 20px; }
   .agent-card-minimal { padding: 22px 20px; }
   .openai-sheet-banner, .today-sheet-body, .today-sheet-nav { padding-inline: 20px; }
-  .stress-grid, .upgrade-kpi-row, .tax-compare-grid, .nina-amenities-grid { grid-template-columns: 1fr; }
+  .stress-grid, .upgrade-kpi-row, .tax-compare-grid, .nina-amenities-grid, .caco-sliders-grid, .compare-votes-grid { grid-template-columns: 1fr; }
+  .roundtable-card { padding: 20px 18px; }
 }
 
 @media print {

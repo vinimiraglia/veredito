@@ -13,6 +13,7 @@ import {
 } from './engine/benchmarks.js';
 import {
   DEFAULT_MACRO,
+  LIFESTYLE_PREFS_META,
   evaluateProperty,
   simulateNegotiationOffer,
   compareEvaluations,
@@ -29,8 +30,13 @@ import {
 import { parseListingText } from './engine/textExtractor.js';
 import { auditDocumentText, SAMPLE_DOCUMENTS } from './engine/docAudit.js';
 import { buildStreetHeatmap, parseItbiCsvText } from './engine/itbiRegistry.js';
-import { AGENT_ROSTER, evaluateAgentCouncil, getAgentByStoryId } from './engine/agents.js';
-import { askSpecialistAgent, getSpecialistPrompts } from './engine/agentChat.js';
+import { AGENT_ROSTER, evaluateAgentCouncil, getAgentByStoryId, compareWithAgentCouncil } from './engine/agents.js';
+import {
+  askSpecialistAgent,
+  getSpecialistPrompts,
+  askCouncilRoundtable,
+  ROUNDTABLE_PROMPTS,
+} from './engine/agentChat.js';
 import { renderDotMascot, stanceToWobnimoState } from './components/mascots.js';
 import {
   renderFairPriceGauge,
@@ -47,6 +53,7 @@ const STORAGE_KEYS = {
   checklist: 'veredito_checklist_v1',
   notes: 'veredito_notes_v1',
   budget: 'veredito_budget_v1',
+  lifestyle: 'veredito_lifestyle_v1',
   itbiCsv: 'veredito_itbi_csv_v1',
   snapshots: 'veredito_snapshots_v1',
 };
@@ -66,14 +73,20 @@ const state = {
     jurosAa: 10.5,
     anos: 30,
     sistema: 'sac',
+    buyerAge: 35,
+    fgtsBienal: null,
+    aporteAnual: null,
     activeReformaIds: null,
   },
+  lifestylePrefs: {},
   buyerBudget: {
     rendaFamiliarMes: 0,
     caixaDisponivel: 0,
     limiteRendaPct: 30,
   },
   minimapFilter: 'todos',
+  minimapZoom: 1,
+  minimapSelectedIdx: 0,
   selectedStreetIdx: 0,
   activeStoryId: null,
   itbiCsvRows: [],
@@ -83,6 +96,7 @@ const state = {
   compareList: [],
   history: [],
   agentChats: {},
+  roundtableByProp: {},
   sheetSpeakTimer: null,
   globe: null,
   toastTimer: null,
@@ -167,6 +181,8 @@ function init() {
   state.history = loadJSON(STORAGE_KEYS.history, []);
   const savedBudget = loadJSON(STORAGE_KEYS.budget, null);
   if (savedBudget) state.buyerBudget = { ...state.buyerBudget, ...savedBudget };
+  const savedLifestyle = loadJSON(STORAGE_KEYS.lifestyle, null);
+  if (savedLifestyle && typeof savedLifestyle === 'object') state.lifestylePrefs = savedLifestyle;
   state.itbiCsvRows = loadJSON(STORAGE_KEYS.itbiCsv, []);
   state.avgSalePm2 = Math.round(REGIONAL_POLES.reduce((s, p) => s + p.pm2, 0) / REGIONAL_POLES.length);
   updateHeroCounter(null);
@@ -1121,8 +1137,12 @@ function openProperty(prop, opts = {}) {
   }
   state.currentProperty = enriched;
   if (!opts.preserveReformaIds) state.finOptions.activeReformaIds = null;
+  state.finOptions.fgtsBienal = null;
+  state.finOptions.aporteAnual = null;
   state.activeTab = 'resumo';
   state.minimapFilter = 'todos';
+  state.minimapZoom = 1;
+  state.minimapSelectedIdx = 0;
 
   if (!state.compareList.some((c) => propertyStorageKey(c) === propertyStorageKey(enriched))) {
     state.compareList = [enriched, ...state.compareList].slice(0, 3);
@@ -1140,6 +1160,7 @@ function openProperty(prop, opts = {}) {
     macro: state.macro,
     priceHistory: bestHistory,
     buyerBudget: state.buyerBudget,
+    lifestylePrefs: state.lifestylePrefs,
   });
   state.offerDiscountPct = typeof opts.offerDisc === 'number' ? opts.offerDisc : state.currentEval.negotiation.anchorDiscPct;
 
@@ -1160,6 +1181,7 @@ function recomputeAndRenderResult() {
     macro: state.macro,
     priceHistory: state.currentProperty.qa?.priceHistory || null,
     buyerBudget: state.buyerBudget,
+    lifestylePrefs: state.lifestylePrefs,
   });
   const key = propertyStorageKey(state.currentProperty);
   state.compareList = state.compareList.map((c) => (propertyStorageKey(c) === key ? state.currentProperty : c));
@@ -1486,6 +1508,8 @@ function renderAnalysisTopicCards(ev) {
     .join('');
 
   return `
+    ${renderRoundtableCard(ev)}
+
     <div class="pillar-section-label">
       <h2>Parecer dos ${council.agents.length} especialistas</h2>
       <span>Toque em um especialista para simular, ver o entorno e conversar com ele</span>
@@ -1494,6 +1518,79 @@ function renderAnalysisTopicCards(ev) {
     <div class="agents-insights-grid">
       ${cardsHtml}
     </div>
+  `;
+}
+
+function renderRoundtableTurnsHtml(rt) {
+  if (!rt || !Array.isArray(rt.turns) || !rt.turns.length) return '';
+  return `
+    <div class="roundtable-question-pill">${escapeHtml(rt.question)}</div>
+    ${rt.turns
+      .map(
+        (t, idx) => `
+      <div class="roundtable-turn" data-rt-turn-idx="${idx}" data-rt-agent="${t.agentId}">
+        <div class="roundtable-turn-mascot">
+          ${renderDotMascot(t.mascotId, { size: 46, stance: t.stance })}
+        </div>
+        <div class="roundtable-turn-body">
+          <div class="roundtable-turn-head">
+            <div>
+              <strong>${escapeHtml(t.agentName)}</strong>
+              <span class="rt-role"> · ${escapeHtml(t.role)}</span>
+            </div>
+            <span class="agent-score-pill ${stanceBadgeClass(t.stance)}" style="padding:2px 8px;font-size:11.5px;">
+              <strong>${Number(t.score).toFixed(1)}</strong>
+              <span>${escapeHtml(t.stanceLabel)}</span>
+            </span>
+          </div>
+          <p>${escapeHtml(t.reply)}</p>
+        </div>
+      </div>
+    `
+      )
+      .join('')}
+    ${rt.synthesis ? `
+      <div class="roundtable-synthesis">
+        <span>${escapeHtml(rt.synthesis)}</span>
+      </div>
+    ` : ''}
+  `;
+}
+
+function renderRoundtableCard(ev) {
+  const key = propertyStorageKey(ev.property);
+  const savedRt = state.roundtableByProp[key] || null;
+  return `
+    <section class="roundtable-card" aria-label="Mesa Redonda dos 7 Especialistas">
+      <div class="roundtable-head">
+        <div>
+          <h2>Mesa Redonda dos 7 Especialistas</h2>
+          <p>Faça uma pergunta aberta e veja os especialistas relevantes debaterem entre si com base nos números deste imóvel.</p>
+        </div>
+        <span class="roundtable-status" id="roundtable-status">${savedRt ? `${savedRt.turns.length} especialistas debateram` : 'Conselho pronto'}</span>
+      </div>
+
+      <div class="roundtable-prompts">
+        ${ROUNDTABLE_PROMPTS.map(
+          (q) => `<button type="button" class="roundtable-prompt-chip" data-roundtable-prompt="${escapeHtml(q)}">${escapeHtml(q)}</button>`
+        ).join('')}
+      </div>
+
+      <form class="roundtable-form" id="roundtable-form" autocomplete="off">
+        <input
+          type="text"
+          id="roundtable-input"
+          class="roundtable-input"
+          placeholder="Pergunte ao conselho (ex.: Vale financiar 80% e alugar no Airbnb?)"
+          aria-label="Perguntar para a Mesa Redonda dos 7 especialistas"
+        />
+        <button type="submit" class="roundtable-submit" id="roundtable-submit">Debater →</button>
+      </form>
+
+      <div class="roundtable-thread" id="roundtable-thread" ${savedRt ? '' : 'hidden'}>
+        ${savedRt ? renderRoundtableTurnsHtml(savedRt) : ''}
+      </div>
+    </section>
   `;
 }
 
@@ -1771,7 +1868,7 @@ function buildStorySheetParts(storyId, ev) {
               <div class="upgrade-kpi-item">
                 <span>1ª Parcela SAC com CET</span>
                 <strong>${formatBRL(cetFinancing.parcSacCet)}/mês</strong>
-                <small>Nominal ${cetFinancing.nominalAa}% + MIP/DFI ${cetFinancing.mipDfiAa}%</small>
+                <small>Nominal ${cetFinancing.nominalAa}% + MIP/DFI ${cetFinancing.mipDfiAa}% (${cetFinancing.buyerAge}a)</small>
               </div>
               ${fg ? `
                 <div class="upgrade-kpi-item">
@@ -1786,6 +1883,31 @@ function buildStorySheetParts(storyId, ev) {
                 </div>
               ` : ''}
             </div>
+            ${fg ? `
+              <div class="caco-sliders-grid">
+                <label class="caco-slider-box">
+                  <div class="caco-slider-top">
+                    <span>Idade (seguro MIP)</span>
+                    <strong id="caco-age-val">${cetFinancing.buyerAge} anos</strong>
+                  </div>
+                  <input type="range" id="caco-age-slider" min="24" max="60" step="1" value="${cetFinancing.buyerAge}" />
+                </label>
+                <label class="caco-slider-box">
+                  <div class="caco-slider-top">
+                    <span>FGTS a cada 2 anos</span>
+                    <strong id="caco-fgts-val">${formatBRL(fg.fgtsBienal)}</strong>
+                  </div>
+                  <input type="range" id="caco-fgts-bienal-slider" min="0" max="80000" step="2000" value="${Math.min(80000, fg.fgtsBienal)}" />
+                </label>
+                <label class="caco-slider-box">
+                  <div class="caco-slider-top">
+                    <span>Aporte anual extra (13º)</span>
+                    <strong id="caco-extra-val">${formatBRL(fg.aporteAnual)}</strong>
+                  </div>
+                  <input type="range" id="caco-extra-anual-slider" min="0" max="40000" step="1000" value="${Math.min(40000, fg.aporteAnual)}" />
+                </label>
+              </div>
+            ` : ''}
           </div>
         ` : ''}
         <div class="fin-controls">
@@ -1879,7 +2001,7 @@ function buildStorySheetParts(storyId, ev) {
   if (storyId === 'entorno') {
     const am = amenitiesProfile || { lifestyleScore: 8.2, totalPremiumPct: 7.5, anchorName: nb?.st || p.bairro, categories: [], summary: '' };
     return {
-      kicker: 'ESPECIALISTA NINA · ESTILO DE VIDA & VALORIZAÇÃO DO ENTORNO',
+      kicker: 'ESPECIALISTA NINA · ESTILO DE VIDA & MAPA INTERATIVO DO ENTORNO',
       badge: `+${am.totalPremiumPct}% no m² · Nota ${am.lifestyleScore}/10`,
       titleHtml: 'Lugares ao Redor &amp; <span class="accent-word">Valorização</span>',
       subtitleHtml: escapeHtml(am.summary),
@@ -1889,17 +2011,32 @@ function buildStorySheetParts(storyId, ev) {
             <strong>Prêmio estrutural do entorno em ${escapeHtml(p.bairro)}</strong>
             <span class="nina-premium-badge">+${am.totalPremiumPct}% estimado no m²</span>
           </div>
-          <p class="upgrade-note" style="margin-top:0;">
-            Imóveis com academias, parques, escolas, mercados/shoppings e transporte acessíveis a pé mantêm menor vacância, maior valorização real e revenda mais rápida.
-          </p>
+          <div class="lifestyle-prefs-bar">
+            <span class="lifestyle-prefs-label">Personalizar para sua rotina (recalcula a nota da Nina e o consenso):</span>
+            <div class="lifestyle-prefs-chips" role="group" aria-label="Preferências de estilo de vida">
+              ${LIFESTYLE_PREFS_META.map((pref) => `
+                <button type="button" class="lifestyle-chip ${state.lifestylePrefs[pref.id] ? 'is-active' : ''}" data-lifestyle-pref="${pref.id}" title="${escapeHtml(pref.desc)}">
+                  ${state.lifestylePrefs[pref.id] ? '✓ ' : '+ '}${escapeHtml(pref.label)}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div id="minimap-slot">
+          ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter, {
+            amenitiesProfile: am,
+            selectedIdx: state.minimapSelectedIdx,
+            zoom: state.minimapZoom,
+          })}
         </div>
 
         <div class="nina-amenities-grid">
           ${(am.categories || []).map((cat) => `
-            <div class="nina-cat-card">
+            <div class="nina-cat-card ${cat.prioritized ? 'is-priority' : ''}">
               <div class="nina-cat-head">
                 <div>
-                  <strong>${escapeHtml(cat.title)}</strong>
+                  <strong>${escapeHtml(cat.title)}${cat.prioritized ? '<span class="nina-priority-tag">Prioridade</span>' : ''}</strong>
                   <span>${escapeHtml(cat.impactLabel)}</span>
                 </div>
                 <span class="nina-cat-boost">+${cat.valorizacaoPct.toFixed(1).replace('.', ',')}% m²</span>
@@ -2068,7 +2205,11 @@ function buildStorySheetParts(storyId, ev) {
           </div>
         ` : ''}
         <div id="minimap-slot">
-          ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter)}
+          ${renderNeighborhoodMiniMap(p, ev.neighborhood, state.minimapFilter, {
+            amenitiesProfile,
+            selectedIdx: state.minimapSelectedIdx,
+            zoom: state.minimapZoom,
+          })}
         </div>
         ${lotGeoRisk ? `
           <div class="georisk-grid">
@@ -2367,8 +2508,15 @@ function addPropertyToCompare(prop) {
 }
 
 function renderTabComparar() {
-  const evals = state.compareList.map((p) => evaluateProperty(p, { goal: state.goal, ...state.finOptions }));
+  const evals = state.compareList.map((p) => evaluateProperty(p, {
+    goal: state.goal,
+    ...state.finOptions,
+    macro: state.macro,
+    lifestylePrefs: state.lifestylePrefs,
+  }));
   const cmp = compareEvaluations(evals);
+  const councilCmp = compareWithAgentCouncil(evals);
+  const maxVotes = councilCmp.tally.length ? Math.max(...councilCmp.tally) : 0;
   const suggestions = CATALOG_PROPERTIES.filter((c) => !state.compareList.some((x) => propertyStorageKey(x) === propertyStorageKey(c))).slice(0, 3);
 
   const rows = [
@@ -2378,9 +2526,55 @@ function renderTabComparar() {
     { label: 'Caixa necessário hoje', key: 'caixaHoje', fmt: (e) => formatBRL(e.cash.totalCaixaHoje) },
     { label: 'Custo mensal total', key: 'custoMensal', fmt: (e) => `${formatBRL(e.rental.custoMensalTotal)}/mês` },
     { label: 'Condomínio + IPTU', key: 'fixoMes', fmt: (e) => `${formatBRL(e.rental.custoFixoMes)}/mês` },
-    { label: 'Yield líquido all-in', key: 'yieldLiq', fmt: (e) => `${e.rental.yieldLiqAa}% a.a.` },
+    { label: 'Yield pós-IR (PF)', key: 'yieldLiq', fmt: (e) => `${e.taxAnalysis?.yieldPosIrPf ?? e.rental.yieldLiqAa}% a.a.` },
     { label: `Nota (${state.goal === 'investimento' ? 'Invest.' : 'Moradia'})`, key: 'score', fmt: (e) => `${e.scores.finalScore}/10` },
   ];
+
+  const councilVotesHtml = evals.length > 1
+    ? `
+      <section class="compare-council-card" aria-label="Voto dos 7 Especialistas">
+        <div class="roundtable-head">
+          <div>
+            <h2>Voto dos 7 Especialistas</h2>
+            <p>Veja qual imóvel cada especialista escolhe na comparação direta.</p>
+          </div>
+          <div class="compare-tally-row">
+            ${evals.map((e, idx) => `
+              <span class="compare-tally-pill ${councilCmp.tally[idx] === maxVotes && maxVotes > 0 ? 'is-leader' : ''}">
+                ${escapeHtml(cleanPlaceText(e.property.bairro))} · ${councilCmp.tally[idx]} voto${councilCmp.tally[idx] === 1 ? '' : 's'}
+              </span>
+            `).join('')}
+          </div>
+        </div>
+        <div class="compare-votes-grid">
+          ${councilCmp.agentVotes.map((v) => `
+            <div class="compare-vote-row">
+              <div class="compare-vote-agent">
+                ${renderDotMascot(v.mascotId, { size: 44, stance: v.stances[v.winnerIdx] })}
+                <div>
+                  <strong>${escapeHtml(v.name)}</strong>
+                  <span>${escapeHtml(v.role)}</span>
+                </div>
+              </div>
+              <div class="compare-vote-pick">
+                <strong>${v.tied ? 'Empate técnico' : `Vota em ${escapeHtml(cleanPlaceText(v.winnerPropName))}`}</strong>
+                <span>${v.scores.map((sc) => sc.toFixed(1)).join(' vs ')} · ${escapeHtml(v.winnerMetric)}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </section>
+    `
+    : `
+      <section class="compare-council-card">
+        <div class="roundtable-head">
+          <div>
+            <h2>Voto dos 7 Especialistas</h2>
+            <p>Adicione pelo menos 1 imóvel acima para ver os 7 especialistas votarem lado a lado no vencedor.</p>
+          </div>
+        </div>
+      </section>
+    `;
 
   return `
     <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
@@ -2401,6 +2595,8 @@ function renderTabComparar() {
         ` : ''}
       </article>
 
+      ${councilVotesHtml}
+
       <div class="compare-table-wrap">
         <table class="compare-table">
           <thead>
@@ -2409,8 +2605,8 @@ function renderTabComparar() {
               ${evals.map((e, idx) => `
                 <th>
                   ${cmp.winnerIndex === idx && evals.length > 1 ? `<span class="compare-winner-badge">MELHOR VALOR</span><br/>` : ''}
-                  <strong style="color:var(--fg);">${escapeHtml(e.property.nome)}</strong><br/>
-                  <span style="font-size:12.5px;color:var(--muted-fg);">${escapeHtml(e.property.bairro)} · ${e.property.m2Min}m²</span>
+                  <strong style="color:var(--fg);">${escapeHtml(cleanPlaceText(e.property.nome))}</strong><br/>
+                  <span style="font-size:12.5px;color:var(--muted-fg);">${escapeHtml(cleanPlaceText(e.property.bairro))} · ${e.property.m2Min}m²</span>
                   ${evals.length > 1 ? `<br/><button type="button" class="text-link-btn" data-remove-compare="${idx}" style="font-size:12px;">Remover</button>` : ''}
                 </th>
               `).join('')}
@@ -2662,25 +2858,222 @@ function bindDynamicTabEvents() {
     };
   }
 
-  // Neighborhood Mini-Map interactive filters & pin hover/click HUD
+  // Pillar 2 — Council Roundtable (Mesa Redonda) staggered 3D debate
+  const rtForm = document.getElementById('roundtable-form');
+  const rtInput = document.getElementById('roundtable-input');
+  const rtThread = document.getElementById('roundtable-thread');
+  const rtStatus = document.getElementById('roundtable-status');
+  const rtSubmit = document.getElementById('roundtable-submit');
+
+  const runRoundtableQuestion = async (rawQ) => {
+    const question = String(rawQ || '').trim();
+    if (!question || !rtThread) return;
+    if (rtInput) rtInput.value = '';
+    if (rtSubmit) rtSubmit.disabled = true;
+    if (rtStatus) rtStatus.textContent = 'Conselho debatendo...';
+    rtThread.hidden = false;
+    rtThread.innerHTML = `
+      <div class="roundtable-question-pill">${escapeHtml(question)}</div>
+      <div class="roundtable-turn"><div class="roundtable-turn-body"><p style="color:#6a6a6a;font-style:italic;">Convocando os especialistas relevantes para a Mesa Redonda...</p></div></div>
+    `;
+
+    const result = await askCouncilRoundtable({
+      message: question,
+      ev,
+      buyerBudget: state.buyerBudget,
+      macro: state.macro,
+    });
+
+    const key = propertyStorageKey(ev.property);
+    state.roundtableByProp[key] = result;
+
+    // Staggered reveal with live 3D Wobnimo speaking animation per specialist
+    rtThread.innerHTML = `<div class="roundtable-question-pill">${escapeHtml(result.question)}</div>`;
+    for (let i = 0; i < result.turns.length; i += 1) {
+      const t = result.turns[i];
+      if (rtStatus) rtStatus.textContent = `${t.agentName} (${t.role}) falando...`;
+      const turnEl = document.createElement('div');
+      turnEl.className = 'roundtable-turn';
+      turnEl.innerHTML = `
+        <div class="roundtable-turn-mascot">
+          ${renderDotMascot(t.mascotId, { size: 46, wobnimoState: 'speaking' })}
+        </div>
+        <div class="roundtable-turn-body">
+          <div class="roundtable-turn-head">
+            <div><strong>${escapeHtml(t.agentName)}</strong><span class="rt-role"> · ${escapeHtml(t.role)}</span></div>
+            <span class="agent-score-pill ${stanceBadgeClass(t.stance)}" style="padding:2px 8px;font-size:11.5px;">
+              <strong>${Number(t.score).toFixed(1)}</strong>
+              <span>${escapeHtml(t.stanceLabel)}</span>
+            </span>
+          </div>
+          <p>${escapeHtml(t.reply)}</p>
+        </div>
+      `;
+      rtThread.appendChild(turnEl);
+      await new Promise((r) => setTimeout(r, 320));
+      const wob = turnEl.querySelector('wobnimo-mascot');
+      if (wob) wob.setAttribute('state', stanceToWobnimoState(t.stance));
+    }
+
+    if (result.synthesis) {
+      const synEl = document.createElement('div');
+      synEl.className = 'roundtable-synthesis';
+      synEl.innerHTML = `<span>${escapeHtml(result.synthesis)}</span>`;
+      rtThread.appendChild(synEl);
+    }
+    if (rtStatus) rtStatus.textContent = `${result.turns.length} especialistas debateram`;
+    if (rtSubmit) rtSubmit.disabled = false;
+  };
+
+  if (rtForm) {
+    rtForm.onsubmit = (e) => {
+      e.preventDefault();
+      runRoundtableQuestion(rtInput?.value);
+    };
+  }
+  document.querySelectorAll('[data-roundtable-prompt]').forEach((btn) => {
+    btn.onclick = () => {
+      const q = btn.getAttribute('data-roundtable-prompt');
+      if (q) runRoundtableQuestion(q);
+    };
+  });
+
+  // Pillar 3A — Nina Personalizable Lifestyle Profile Chips
+  document.querySelectorAll('[data-lifestyle-pref]').forEach((chip) => {
+    chip.onclick = () => {
+      const prefId = chip.getAttribute('data-lifestyle-pref');
+      if (!prefId) return;
+      state.lifestylePrefs = {
+        ...state.lifestylePrefs,
+        [prefId]: !state.lifestylePrefs[prefId],
+      };
+      saveJSON(STORAGE_KEYS.lifestyle, state.lifestylePrefs);
+      recomputeAndRenderResult();
+    };
+  });
+
+  // Pillar 3B — Caco Live CET (Age) & FGTS/Annual Amortization Sliders
+  const ageSlider = document.getElementById('caco-age-slider');
+  const fgtsBienalSlider = document.getElementById('caco-fgts-bienal-slider');
+  const extraAnualSlider = document.getElementById('caco-extra-anual-slider');
+  if (ageSlider) {
+    ageSlider.oninput = () => {
+      const lbl = document.getElementById('caco-age-val');
+      if (lbl) lbl.textContent = `${ageSlider.value} anos`;
+    };
+    ageSlider.onchange = () => {
+      state.finOptions.buyerAge = Number(ageSlider.value) || 35;
+      recomputeAndRenderResult();
+    };
+  }
+  if (fgtsBienalSlider) {
+    fgtsBienalSlider.oninput = () => {
+      const lbl = document.getElementById('caco-fgts-val');
+      if (lbl) lbl.textContent = formatBRL(Number(fgtsBienalSlider.value) || 0);
+    };
+    fgtsBienalSlider.onchange = () => {
+      state.finOptions.fgtsBienal = Math.max(0, Number(fgtsBienalSlider.value) || 0);
+      recomputeAndRenderResult();
+    };
+  }
+  if (extraAnualSlider) {
+    extraAnualSlider.oninput = () => {
+      const lbl = document.getElementById('caco-extra-val');
+      if (lbl) lbl.textContent = formatBRL(Number(extraAnualSlider.value) || 0);
+    };
+    extraAnualSlider.onchange = () => {
+      state.finOptions.aporteAnual = Math.max(0, Number(extraAnualSlider.value) || 0);
+      recomputeAndRenderResult();
+    };
+  }
+
+  // Pillar 1 — Interactive Neighborhood Map (Category Filters, Zoom, Drag-to-Pan & Pin Cards)
   const bindMiniMapInside = () => {
     const slot = document.getElementById('minimap-slot');
     if (!slot) return;
+    const rerenderMap = () => {
+      slot.innerHTML = renderNeighborhoodMiniMap(ev.property, ev.neighborhood, state.minimapFilter, {
+        amenitiesProfile: ev.amenitiesProfile,
+        selectedIdx: state.minimapSelectedIdx,
+        zoom: state.minimapZoom,
+      });
+      bindMiniMapInside();
+    };
+
     slot.querySelectorAll('[data-minimap-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.minimapFilter = btn.getAttribute('data-minimap-filter') || 'todos';
-        slot.innerHTML = renderNeighborhoodMiniMap(ev.property, ev.neighborhood, state.minimapFilter);
-        bindMiniMapInside();
+        state.minimapSelectedIdx = 0;
+        rerenderMap();
       });
     });
+
+    slot.querySelector('[data-map-zoom-in]')?.addEventListener('click', () => {
+      state.minimapZoom = Math.min(1.85, Number((state.minimapZoom + 0.2).toFixed(2)));
+      rerenderMap();
+    });
+    slot.querySelector('[data-map-zoom-out]')?.addEventListener('click', () => {
+      state.minimapZoom = Math.max(0.85, Number((state.minimapZoom - 0.2).toFixed(2)));
+      rerenderMap();
+    });
+    slot.querySelector('[data-map-reset]')?.addEventListener('click', () => {
+      state.minimapZoom = 1;
+      state.minimapSelectedIdx = 0;
+      rerenderMap();
+    });
+
+    // Drag-to-pan on SVG map viewport
+    const svgEl = slot.querySelector('[data-map-svg]');
+    const vpEl = slot.querySelector('[data-map-viewport]');
+    if (svgEl && vpEl) {
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let panX = 0;
+      let panY = 0;
+      const cx = 270;
+      const cy = 159;
+      const applyTransform = () => {
+        vpEl.setAttribute(
+          'transform',
+          `translate(${(cx + panX).toFixed(1)} ${(cy + panY).toFixed(1)}) scale(${state.minimapZoom}) translate(${-cx} ${-cy})`
+        );
+      };
+      svgEl.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('.minimap-pin')) return;
+        dragging = true;
+        startX = e.clientX - panX;
+        startY = e.clientY - panY;
+        svgEl.classList.add('is-dragging');
+      });
+      svgEl.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        panX = Math.max(-110, Math.min(110, e.clientX - startX));
+        panY = Math.max(-80, Math.min(80, e.clientY - startY));
+        applyTransform();
+      });
+      const endDrag = () => {
+        dragging = false;
+        svgEl.classList.remove('is-dragging');
+      };
+      svgEl.addEventListener('pointerup', endDrag);
+      svgEl.addEventListener('pointerleave', endDrag);
+    }
+
+    const hudName = slot.querySelector('[data-minimap-hud-name]');
+    const hudCat = slot.querySelector('[data-minimap-hud-cat]');
     const hudTxt = slot.querySelector('[data-minimap-hud-text]');
     slot.querySelectorAll('.minimap-pin').forEach((pin) => {
       const updateHud = () => {
-        if (!hudTxt) return;
-        hudTxt.textContent = `${pin.getAttribute('data-poi-name')} · ${pin.getAttribute('data-poi-meta')}`;
+        if (hudName) hudName.textContent = pin.getAttribute('data-poi-name') || '';
+        if (hudCat) hudCat.textContent = pin.getAttribute('data-poi-cat') || 'Entorno';
+        if (hudTxt) hudTxt.textContent = pin.getAttribute('data-poi-meta') || '';
       };
       pin.addEventListener('mouseenter', updateHud);
-      pin.addEventListener('click', updateHud);
+      pin.addEventListener('click', () => {
+        state.minimapSelectedIdx = Number(pin.getAttribute('data-poi-idx')) || 0;
+        rerenderMap();
+      });
     });
   };
   bindMiniMapInside();

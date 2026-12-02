@@ -194,15 +194,15 @@ export function answerSpecialistOffline(agentId, question, ev) {
   }
 
   if (agentId === 'rafa') {
-    if (/(pf|pj|holding|imposto|ir|tribut|carne|ganho|180)/.test(q) && taxAnalysis) {
+    if (/(airbnb|short|temporada|diaria)/.test(q)) {
+      return `Na minha curva de sazonalidade de 12 meses para ${p.bairro} (${shortStay.demandLabel || 'demanda urbana'}), o Short-Stay líquido estimado é de ${formatBRL(shortStay.liquidoMes)}/mês (frente a ${formatBRL(rental.alugMes)}/mês no tradicional). Sempre confirme na Ata de Condomínio se o prédio permite locação de curta temporada.`;
+    }
+    if (/(\bpf\b|\bpj\b|holding|imposto|\bir\b|tribut|carne|ganho|180)/.test(q) && taxAnalysis) {
       return `No Carnê-Leão PF, o IR efetivo é ~${taxAnalysis.irPfRatePct}% (${formatBRL(taxAnalysis.irPfMes)}/mês), deixando yield líquido de ${taxAnalysis.yieldPosIrPf}% a.a. Na Holding PJ (11,33%), o yield vai para ${taxAnalysis.yieldPosIrPj}% a.a. (${taxAnalysis.melhorRegime}). Na venda futura, o ganho de capital é de 15% — ${taxAnalysis.isencao180Dias}`;
     }
     if (/(estresse|vacancia|cenario|juros altos)/.test(q) && Array.isArray(stressTest) && stressTest.length) {
       const worst = stressTest[stressTest.length - 1];
       return `No cenário de estresse (${worst.subtitle}), a parcela SAC sobe para ${formatBRL(worst.parcSac)}/mês e o yield líquido cai para ${worst.netYieldAa}% a.a. (fluxo ${formatBRL(worst.cashflowMes)}/mês). Tenha reserva de liquidez antes de alavancar.`;
-    }
-    if (/(airbnb|short|temporada|diaria)/.test(q)) {
-      return `Na minha curva de sazonalidade de 12 meses para ${p.bairro} (${shortStay.demandLabel || 'demanda urbana'}), o Short-Stay líquido estimado é de ${formatBRL(shortStay.liquidoMes)}/mês (frente a ${formatBRL(rental.alugMes)}/mês no tradicional). Sempre confirme na Ata de Condomínio se o prédio permite locação de curta temporada.`;
     }
     if (/(ano|paga|break|empata|cdi|alug|comprar)/.test(q)) {
       return `Com aluguel estimado em ${formatBRL(rental.alugMes)}/mês (${taxAnalysis?.yieldPosIrPf || rental.yieldLiqAa}% pós-IR PF) e CDI líquido em ${rental.cdiLiquidoAa}% a.a., o ponto de equilíbrio patrimonial (Comprar vs. Alugar) acontece por volta de ${rental.breakEvenYears} anos.`;
@@ -264,4 +264,97 @@ export async function askSpecialistAgent({ agentId, message, ev, history = [], b
     engine: 'grounded_kb',
     sources: agent.knowledgeBase.sources,
   };
+}
+
+export const ROUNDTABLE_PROMPTS = [
+  'Vale financiar 80% e alugar no Airbnb?',
+  'O entorno justifica pagar esse preço?',
+  'Quais os maiores riscos ocultos antes do sinal?',
+  'Como amortizar com FGTS e negociar para caber no bolso?',
+];
+
+function selectRoundtablePanel(question) {
+  const q = normText(question);
+  if (/(airbnb|temporada|alug|yield|invest|imposto|pj|cdi)/.test(q)) return ['rafa', 'julia', 'caco', 'val'];
+  if (/(entorno|academia|parque|escola|shopping|bairro|morar|familia|pet)/.test(q)) return ['nina', 'leo', 'val'];
+  if (/(risco|sinal|matricula|reforma|obra|construtor|alvara|vista|oculto)/.test(q)) return ['bia', 'leo', 'julia', 'caco'];
+  if (/(financ|fgts|cet|bolso|amortiz|entrada|parcela|negoci|proposta)/.test(q)) return ['caco', 'val', 'julia'];
+  return ['val', 'caco', 'nina', 'julia'];
+}
+
+export function runCouncilRoundtableOffline(question, ev) {
+  const cleanMsg = String(question || '').trim();
+  const council = evaluateAgentCouncil(ev);
+  const byId = Object.fromEntries(council.agents.map((a) => [a.id, a]));
+  const panelIds = selectRoundtablePanel(cleanMsg);
+  const bridges = [
+    '',
+    'Complementando {prev}: ',
+    'Olhando pelo meu lado após {prev}: ',
+    'Para fechar o debate depois de {prev}: ',
+  ];
+
+  const turns = [];
+  panelIds.forEach((aid, idx) => {
+    const ag = byId[aid];
+    if (!ag) return;
+    const raw = answerSpecialistOffline(aid, cleanMsg, ev);
+    let reply = raw;
+    if (idx > 0 && turns.length) {
+      const prevName = turns[turns.length - 1].agentName;
+      const prefix = bridges[Math.min(idx, bridges.length - 1)].replace('{prev}', prevName);
+      reply = prefix + (raw.length > 1 ? raw[0].toLowerCase() + raw.slice(1) : raw);
+    }
+    turns.push({
+      agentId: ag.id,
+      agentName: ag.name,
+      role: ag.role,
+      mascotId: ag.mascotId,
+      score: ag.score,
+      stance: ag.stance,
+      stanceLabel: ag.stanceLabel,
+      reply,
+      sources: ag.knowledgeBase.sources.slice(0, 2),
+    });
+  });
+
+  const synthesis = `Síntese da Mesa (${turns.length} especialistas · Consenso ${council.consensusScore.toFixed(1)}/10): ${ev.verdict.headline}. Alvo defensável em ${formatBRL(ev.negotiation.anchorOffer)}.`;
+  return {
+    ok: true,
+    question: cleanMsg,
+    turns,
+    synthesis,
+    finalScore: council.consensusScore,
+    recommendedOffer: ev.negotiation.anchorOffer,
+  };
+}
+
+export async function askCouncilRoundtable({ message, ev, buyerBudget = null, macro = null }) {
+  const cleanMessage = String(message || '').trim();
+  if (typeof window !== 'undefined' && /^https?:$/.test(window.location.protocol)) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const resp = await fetch('/api/agents/roundtable', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: cleanMessage,
+          property: ev.property,
+          goal: ev.goal,
+          buyerBudget,
+          macro,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && Array.isArray(data.turns) && data.turns.length) return data;
+      }
+    } catch {
+      // fall back to offline roundtable engine
+    }
+  }
+  return runCouncilRoundtableOffline(cleanMessage, ev);
 }

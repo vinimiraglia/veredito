@@ -441,3 +441,42 @@ export function evaluateAgentCouncil(ev) {
     agents,
   };
 }
+
+export function compareWithAgentCouncil(evals) {
+  if (!Array.isArray(evals) || evals.length === 0) {
+    return { councils: [], agentVotes: [], tally: [] };
+  }
+  const councils = evals.map((ev) => evaluateAgentCouncil(ev));
+  const tally = evals.map(() => 0);
+
+  const agentVotes = AGENT_ROSTER.map((meta, aIdx) => {
+    const reports = councils.map((c) => c.agents[aIdx]);
+    let bestIdx = 0;
+    let bestScore = reports[0]?.score ?? 0;
+    for (let i = 1; i < reports.length; i += 1) {
+      if ((reports[i]?.score ?? 0) > bestScore) {
+        bestScore = reports[i].score;
+        bestIdx = i;
+      }
+    }
+    const tied = reports.length > 1 && reports.filter((r) => Math.abs((r?.score ?? 0) - bestScore) < 0.15).length === reports.length;
+    if (!tied && reports.length > 1) tally[bestIdx] += 1;
+
+    const winnerEv = evals[bestIdx];
+    const winnerRep = reports[bestIdx];
+    return {
+      agentId: meta.id,
+      name: meta.name,
+      role: meta.role,
+      mascotId: meta.mascotId,
+      winnerIdx: bestIdx,
+      tied,
+      winnerPropName: winnerEv?.property?.bairro || winnerEv?.property?.nome || `Imóvel ${bestIdx + 1}`,
+      winnerMetric: winnerRep?.keyMetricValue || '',
+      scores: reports.map((r) => Number((r?.score ?? 0).toFixed(1))),
+      stances: reports.map((r) => r?.stance || 'negociar'),
+    };
+  });
+
+  return { councils, agentVotes, tally };
+}

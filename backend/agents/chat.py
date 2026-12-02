@@ -145,7 +145,10 @@ def _deterministic_grounded_reply(
         return f"{report.get('opinion', '')} {'; '.join(findings[:2])}."
 
     if agent_id == "rafa":
-        if any(k in q for k in ("imposto", "ir", "pf", "pj", "holding", "ganho de capital", "tribut", "carne")):
+        if any(k in q for k in ("airbnb", "short", "temporada", "diaria")):
+            ss_line = next((f for f in findings if "Short-Stay" in f), "")
+            return f"{ss_line or report.get('opinion')}. Antes de contar com receita de temporada, confirme com a Júlia na Ata de Condomínio se não há restrição a locações de curta duração."
+        if any(k in q for k in ("imposto", "holding", "ganho de capital", "tribut", "carne")) or re.search(r"\b(ir|pf|pj)\b", q):
             tax_line = findings[0] if findings else report.get("opinion", "")
             cap_line = findings[-1] if findings else ""
             return f"{tax_line}. {cap_line}. Acima de ~R$ 4.600/mês de aluguel, a carga no Carnê-Leão PF sobe bastante e vale avaliar com contador se uma estrutura PJ (11,33%) compensa."
@@ -153,9 +156,6 @@ def _deterministic_grounded_reply(
             st = council.get("stress_test") or []
             worst = st[-1] if st else {}
             return f"No cenário de estresse ({worst.get('subtitle', 'juros +2% e 3m vacância')}), o fluxo mensal vai para {f_str(worst.get('cashflowMes', 0))} e o yield líquido para {worst.get('netYieldAa', 0)}% a.a. Tenha reserva de liquidez antes de alavancar."
-        if any(k in q for k in ("airbnb", "short", "temporada", "diaria")):
-            ss_line = next((f for f in findings if "Short-Stay" in f), "")
-            return f"{ss_line or report.get('opinion')}. Antes de contar com receita de temporada, confirme com a Júlia na Ata de Condomínio se não há restrição a locações de curta duração."
         if any(k in q for k in ("alug", "cdi", "comprar", "invest", "selic", "yield")):
             return f"{report.get('opinion', '')} Comparo sempre o yield líquido pós-IR + valorização esperada do bairro contra o CDI líquido do Banco Central para saber em quantos anos a compra empata."
         return f"{report.get('opinion', '')} {'; '.join(findings[:2])}."
@@ -276,4 +276,84 @@ async def chat_with_specialist(
         "sources": agent_meta["knowledgeBase"]["sources"],
         "score": report["score"],
         "stance": report["stance"],
+    }
+
+
+def _select_roundtable_panel(question: str) -> list[str]:
+    q = _norm(question)
+    if any(k in q for k in ("airbnb", "temporada", "alug", "yield", "invest", "imposto", "pj", "cdi")):
+        return ["rafa", "julia", "caco", "val"]
+    if any(k in q for k in ("entorno", "academia", "parque", "escola", "shopping", "bairro", "morar", "familia", "pet")):
+        return ["nina", "leo", "val"]
+    if any(k in q for k in ("risco", "sinal", "matricula", "reforma", "obra", "construtor", "alvara", "vista", "oculto")):
+        return ["bia", "leo", "julia", "caco"]
+    if any(k in q for k in ("financ", "fgts", "cet", "bolso", "amortiz", "entrada", "parcela", "negoci", "proposta")):
+        return ["caco", "val", "julia"]
+    return ["val", "caco", "nina", "julia"]
+
+
+async def roundtable_with_council(
+    message: str,
+    prop: dict[str, Any],
+    goal: str = "moradia",
+    buyer_budget: dict[str, Any] | None = None,
+    macro: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run a multi-specialist roundtable debate where 3-4 relevant agents respond sequentially and synthesize a consensus."""
+    clean_msg = re.sub(r"\s+", " ", str(message or "")).strip()
+    council = DEFAULT_ORCHESTRATOR.evaluate(
+        prop,
+        goal=goal,
+        buyer_budget=buyer_budget,
+        macro=macro,
+    ).to_dict()
+    roster_map = {a["agentId"]: a for a in DEFAULT_ORCHESTRATOR.roster()}
+    report_map = {r["agent_id"]: r for r in council["agents"]}
+
+    panel_ids = _select_roundtable_panel(clean_msg)
+    turns: list[dict[str, Any]] = []
+    bridge_prefixes = [
+        "",
+        "Complementando {prev}: ",
+        "Olhando pelo meu lado após {prev}: ",
+        "Para fechar o debate depois de {prev}: ",
+    ]
+
+    for idx, aid in enumerate(panel_ids):
+        rep = report_map.get(aid)
+        meta = roster_map.get(aid)
+        if not rep or not meta:
+            continue
+        base_reply = _deterministic_grounded_reply(aid, clean_msg, rep, council, prop)
+        prefix = bridge_prefixes[min(idx, len(bridge_prefixes) - 1)]
+        if idx > 0 and turns:
+            prev_name = turns[-1]["agentName"]
+            reply_text = prefix.format(prev=prev_name) + base_reply[0].lower() + base_reply[1:] if len(base_reply) > 1 else base_reply
+        else:
+            reply_text = base_reply
+
+        turns.append({
+            "agentId": aid,
+            "agentName": meta["name"],
+            "role": meta["role"],
+            "mascotId": meta["mascotId"],
+            "score": rep["score"],
+            "stance": rep["stance"],
+            "stanceLabel": rep["stance_label"],
+            "reply": reply_text,
+            "sources": meta["knowledgeBase"]["sources"][:2],
+        })
+
+    f_offer = f"R$ {int(council['recommended_offer']):,}".replace(",", ".")
+    synthesis = (
+        f"Síntese da Mesa ({len(turns)} especialistas · Consenso {council['final_score']}/10): "
+        f"{council['headline']}. Alvo defensável em {f_offer}."
+    )
+    return {
+        "ok": True,
+        "question": clean_msg,
+        "turns": turns,
+        "synthesis": synthesis,
+        "finalScore": council["final_score"],
+        "recommendedOffer": council["recommended_offer"],
     }

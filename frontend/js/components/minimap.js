@@ -1,18 +1,19 @@
 /**
- * Veredito — Mini-Mapa do Entorno (Light Botanical Glass Palette — Raios 500m & 800m + Risco Hídrico)
- * Consome POIs do `/api/osm-pois` ou fallback GIS regional com interatividade total.
+ * Veredito — Mapa Interativo do Entorno (Airbnb Carto-Positron Monochrome · Raios 5 min / 10 min a pé)
+ * Zoom, pan por arraste, filtros por categoria (Academias, Parques, Escolas, Shoppings/Mercados, Saúde/Metrô)
+ * e pins clicáveis com tempo de caminhada, avaliação e prêmio de valorização no m².
  */
 
 const CAT_META = {
-  transporte: { label: 'Transporte', color: '#2d7033', bg: 'rgba(71,156,77,0.16)', short: 'M' },
-  parque: { label: 'Parque', color: '#3b8c42', bg: 'rgba(128,205,130,0.22)', short: 'P' },
-  mercado: { label: 'Mercado', color: '#1f6f82', bg: 'rgba(126,204,224,0.24)', short: 'S' },
-  saude: { label: 'Saúde', color: '#b53f2f', bg: 'rgba(211,76,59,0.14)', short: '+' },
-  farmacia: { label: 'Saúde', color: '#b53f2f', bg: 'rgba(211,76,59,0.14)', short: '+' },
-  educacao: { label: 'Escola', color: '#a85f14', bg: 'rgba(220,138,44,0.16)', short: 'E' },
-  comercio: { label: 'Comércio', color: '#456b74', bg: 'rgba(69,107,116,0.15)', short: 'C' },
-  cultura: { label: 'Cultura', color: '#6b4c8c', bg: 'rgba(107,76,140,0.14)', short: 'A' },
-  gastronomia: { label: 'Gastronomia', color: '#9c5a18', bg: 'rgba(156,90,24,0.14)', short: 'G' },
+  academia: { label: 'Academia', group: 'academias', color: '#111111', tint: '#f3f4f6', short: 'AC', rating: '4.7', boost: '+1,6% m²' },
+  parque: { label: 'Parque', group: 'parques', color: '#008a05', tint: '#edf7ed', short: 'PQ', rating: '4.8', boost: '+3,2% m²' },
+  educacao: { label: 'Escola', group: 'escolas', color: '#111111', tint: '#f3f4f6', short: 'ES', rating: '4.6', boost: '+1,9% m²' },
+  shopping: { label: 'Shopping', group: 'shoppings', color: '#111111', tint: '#f3f4f6', short: 'SH', rating: '4.6', boost: '+2,1% m²' },
+  mercado: { label: 'Mercado', group: 'shoppings', color: '#111111', tint: '#f3f4f6', short: 'MK', rating: '4.5', boost: '+2,1% m²' },
+  transporte: { label: 'Mobilidade', group: 'saude_mobilidade', color: '#111111', tint: '#f3f4f6', short: 'MT', rating: '4.7', boost: '+2,3% m²' },
+  saude: { label: 'Saúde', group: 'saude_mobilidade', color: '#c13515', tint: '#fff1f0', short: '+', rating: '4.6', boost: '+1,2% m²' },
+  gastronomia: { label: 'Gastronomia', group: 'shoppings', color: '#111111', tint: '#f3f4f6', short: 'GA', rating: '4.7', boost: '+1,4% m²' },
+  comercio: { label: 'Serviços', group: 'shoppings', color: '#111111', tint: '#f3f4f6', short: 'SV', rating: '4.5', boost: '+1,1% m²' },
 };
 
 function esc(s) {
@@ -26,153 +27,246 @@ function esc(s) {
 function normalizeCat(cat = '') {
   const c = String(cat).toLowerCase();
   if (c === 'farmacia') return 'saude';
+  if (c === 'escola') return 'educacao';
+  if (c === 'esporte' || c === 'gym') return 'academia';
   return CAT_META[c] ? c : 'comercio';
 }
 
-export function buildEnrichedPois(prop, neighborhood) {
+export function buildEnrichedPois(prop, neighborhood, amenitiesProfile = null) {
   const raw = Array.isArray(prop?.qa?.osmPois) ? prop.qa.osmPois : [];
-  const list = raw.map((p, idx) => ({
-    name: p.name,
-    cat: normalizeCat(p.cat),
-    distM: Math.max(80, Math.min(820, Number(p.distM) || 350)),
-    walkMin: Math.max(1, Number(p.walkMin) || Math.round((Number(p.distM) || 350) / 80)),
-    bearingDeg: Number.isFinite(Number(p.bearingDeg)) ? Number(p.bearingDeg) : (40 + idx * 67) % 360,
-  }));
+  const list = [];
+  const seen = new Set();
 
-  // Ensure at least 4 useful neighborhood anchors exist on the mini-map even in pure offline mode
-  const existingCats = new Set(list.map((p) => p.cat));
-  const nbName = neighborhood?.name || prop?.bairro || 'Bairro';
-  const baseDist = Math.min(680, Math.max(240, Number(neighborhood?.st_m) || 460));
+  raw.forEach((p, idx) => {
+    const key = String(p.name || '').toLowerCase();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    const cat = normalizeCat(p.cat);
+    const meta = CAT_META[cat] || CAT_META.comercio;
+    const distM = Math.max(80, Math.min(920, Number(p.distM) || 360));
+    list.push({
+      name: p.name,
+      cat,
+      group: meta.group,
+      distM,
+      walkMin: Math.max(1, Number(p.walkMin) || Math.round(distM / 80)),
+      bearingDeg: Number.isFinite(Number(p.bearingDeg)) ? Number(p.bearingDeg) : (35 + idx * 53) % 360,
+      rating: p.rating || meta.rating,
+      boost: meta.boost,
+    });
+  });
 
-  const defaults = [
-    { cat: 'transporte', name: neighborhood?.st || 'Eixo de transporte', distM: baseDist, bearingDeg: 38 },
-    { cat: 'mercado', name: `Mercado & Padaria · ${nbName}`, distM: Math.max(180, baseDist - 140), bearingDeg: 132 },
-    { cat: 'parque', name: `Praça / Área Verde · ${nbName}`, distM: Math.min(760, baseDist + 85), bearingDeg: 224 },
-    { cat: 'saude', name: `Farmácia & Clínica · ${nbName}`, distM: Math.max(210, baseDist - 70), bearingDeg: 306 },
-    { cat: 'educacao', name: `Escola & Serviços · ${nbName}`, distM: Math.min(790, baseDist + 135), bearingDeg: 176 },
-  ];
+  // Merge Nina's 5-pillar places so gyms, parks, schools, malls & transit are always plotted cleanly
+  const catToPoiCat = {
+    academias: 'academia',
+    parques: 'parque',
+    escolas: 'educacao',
+    shoppings: 'shopping',
+    saude_mobilidade: 'transporte',
+  };
+  const bearingsByGroup = {
+    academias: [78, 108],
+    parques: [215, 248],
+    escolas: [158, 188],
+    shoppings: [122, 286],
+    saude_mobilidade: [34, 326],
+  };
 
-  for (const d of defaults) {
-    if (list.length >= 6) break;
-    if (!existingCats.has(d.cat)) {
-      list.push({ ...d, walkMin: Math.max(1, Math.round(d.distM / 80)) });
-      existingCats.add(d.cat);
+  if (amenitiesProfile?.categories?.length) {
+    amenitiesProfile.categories.forEach((grp) => {
+      const poiCat = catToPoiCat[grp.id] || 'comercio';
+      const meta = CAT_META[poiCat] || CAT_META.comercio;
+      (grp.places || []).forEach((pl, pIdx) => {
+        const key = String(pl.name || '').toLowerCase();
+        if (!key || seen.has(key)) return;
+        seen.add(key);
+        const distM = Math.max(100, Math.min(920, Number(pl.distM) || 420));
+        const brngs = bearingsByGroup[grp.id] || [45, 195];
+        list.push({
+          name: pl.name,
+          cat: poiCat,
+          group: grp.id,
+          distM,
+          walkMin: Math.max(2, Math.round(distM / 80)),
+          bearingDeg: brngs[pIdx % brngs.length],
+          rating: meta.rating,
+          boost: `+${Number(grp.valorizacaoPct || 1.5).toFixed(1).replace('.', ',')}% m²`,
+        });
+      });
+    });
+  } else {
+    const nbName = neighborhood?.name || prop?.bairro || 'Bairro';
+    const baseDist = Math.min(680, Math.max(240, Number(neighborhood?.st_m) || 460));
+    const defaults = [
+      { cat: 'transporte', name: neighborhood?.st || 'Eixo de transporte', distM: baseDist, bearingDeg: 36 },
+      { cat: 'academia', name: `Smart / Bluefit · ${nbName}`, distM: Math.max(190, baseDist - 120), bearingDeg: 86 },
+      { cat: 'mercado', name: `Mercado & Hortifruti · ${nbName}`, distM: Math.max(180, baseDist - 140), bearingDeg: 132 },
+      { cat: 'parque', name: `Parque / Área Verde · ${nbName}`, distM: Math.min(760, baseDist + 85), bearingDeg: 224 },
+      { cat: 'shopping', name: `Shopping & Gastronomia · ${nbName}`, distM: Math.min(840, baseDist + 190), bearingDeg: 278 },
+      { cat: 'saude', name: `Farmácia 24h & Clínica · ${nbName}`, distM: Math.max(210, baseDist - 70), bearingDeg: 322 },
+      { cat: 'educacao', name: `Colégio tradicional · ${nbName}`, distM: Math.min(790, baseDist + 135), bearingDeg: 176 },
+    ];
+    for (const d of defaults) {
+      const key = d.name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const meta = CAT_META[d.cat] || CAT_META.comercio;
+      list.push({ ...d, group: meta.group, walkMin: Math.max(2, Math.round(d.distM / 80)), rating: meta.rating, boost: meta.boost });
     }
   }
-  return list.slice(0, 10);
+
+  return list.slice(0, 12);
 }
 
 /**
- * Render interactive SVG Light Botanical Glass Mini-Map with 500m & 800m rings.
+ * Render interactive pan/zoom neighborhood map with 5-min (400m) & 10-min (800m) walking rings.
  */
-export function renderNeighborhoodMiniMap(prop, neighborhood, activeFilter = 'todos') {
-  const pois = buildEnrichedPois(prop, neighborhood);
-  const filtered = activeFilter === 'todos' ? pois : pois.filter((p) => p.cat === activeFilter);
+export function renderNeighborhoodMiniMap(
+  prop,
+  neighborhood,
+  activeFilter = 'todos',
+  { amenitiesProfile = null, selectedIdx = 0, zoom = 1 } = {}
+) {
+  const pois = buildEnrichedPois(prop, neighborhood, amenitiesProfile);
+  const filtered = activeFilter === 'todos'
+    ? pois
+    : pois.filter((p) => p.group === activeFilter || p.cat === activeFilter);
+  const safeSel = Math.min(Math.max(0, selectedIdx), Math.max(0, filtered.length - 1));
+  const activePoi = filtered[safeSel] || filtered[0] || null;
   const flood = neighborhood?.flood === 1;
-  const osmSource = prop?.qa?.osmSource === 'osm_live' ? 'OSM Live' : 'GIS Auditado';
+  const osmSource = prop?.qa?.osmSource === 'osm_live' ? 'OpenStreetMap ao vivo' : 'Mapa interativo auditado';
+  const clampedZoom = Math.min(1.85, Math.max(0.85, Number(zoom) || 1));
 
-  const W = 440;
-  const H = 264;
+  const W = 540;
+  const H = 310;
   const cx = W / 2;
   const cy = H / 2 + 4;
-  const maxR = 104; // represents 850m
-  const r500 = (500 / 850) * maxR;
-  const r800 = (800 / 850) * maxR;
+  const maxR = 128; // represents 900m
+  const r400 = (400 / 900) * maxR; // 5 min walk
+  const r800 = (800 / 900) * maxR; // 10 min walk
 
+  // Guarantee clean angular separation so pins never overlap each other
+  const placedAngles = [];
   const pinsSvg = filtered.map((poi, idx) => {
     const meta = CAT_META[poi.cat] || CAT_META.comercio;
-    const rad = ((poi.bearingDeg - 90) * Math.PI) / 180;
-    const distR = Math.min(maxR - 8, Math.max(22, (poi.distM / 850) * maxR));
+    let deg = Number(poi.bearingDeg) || (idx * 45) % 360;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const clash = placedAngles.some((a) => {
+        const diff = Math.abs(((deg - a + 540) % 360) - 180);
+        return diff < 34;
+      });
+      if (!clash) break;
+      deg = (deg + 36) % 360;
+    }
+    placedAngles.push(deg);
+    const rad = ((deg - 90) * Math.PI) / 180;
+    const distR = Math.min(maxR - 10, Math.max(40, (poi.distM / 900) * maxR));
     const px = Number((cx + Math.cos(rad) * distR).toFixed(1));
     const py = Number((cy + Math.sin(rad) * distR).toFixed(1));
-    const shortName = poi.name.length > 22 ? `${poi.name.slice(0, 21)}…` : poi.name;
+    const isSel = idx === safeSel;
+    const shortName = poi.name.length > 24 ? `${poi.name.slice(0, 23)}…` : poi.name;
 
     return `
-      <g class="minimap-pin" data-poi-idx="${idx}" data-poi-name="${esc(poi.name)}" data-poi-meta="${esc(`${meta.label} · ${poi.distM}m (~${poi.walkMin} min a pé)`)}">
-        <line x1="${cx}" y1="${cy}" x2="${px}" y2="${py}" stroke="${meta.color}" stroke-opacity="0.22" stroke-width="1.2" stroke-dasharray="3 3" />
-        <circle cx="${px}" cy="${py}" r="12" fill="${meta.bg}" />
-        <circle cx="${px}" cy="${py}" r="7.5" fill="#ffffff" stroke="${meta.color}" stroke-width="2" />
-        <text x="${px}" y="${py + 3}" text-anchor="middle" font-size="8.5" font-weight="700" fill="${meta.color}">${meta.short}</text>
-        <title>${esc(poi.name)} (${poi.distM}m · ${poi.walkMin} min a pé)</title>
-        ${idx < 3 ? `<text x="${px}" y="${py > cy ? py + 20 : py - 13}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#233026" class="minimap-pin-lbl">${esc(shortName)}</text>` : ''}
+      <g class="minimap-pin ${isSel ? 'is-selected' : ''}" data-poi-idx="${idx}" data-poi-name="${esc(poi.name)}" data-poi-cat="${esc(meta.label)}" data-poi-meta="${esc(`${poi.walkMin} min a pé · ${poi.distM}m · ★ ${poi.rating} · ${poi.boost}`)}" style="cursor:pointer;">
+        ${isSel ? `<line x1="${cx}" y1="${cy}" x2="${px}" y2="${py}" stroke="#111111" stroke-width="1.8" stroke-dasharray="4 3" />` : `<line x1="${cx}" y1="${cy}" x2="${px}" y2="${py}" stroke="#111111" stroke-opacity="0.12" stroke-width="1" stroke-dasharray="2 3" />`}
+        <rect x="${px - 17}" y="${py - 11}" width="34" height="22" rx="11" fill="${isSel ? '#111111' : '#ffffff'}" stroke="${isSel ? '#111111' : '#d4d4d4'}" stroke-width="${isSel ? '1.8' : '1.3'}" />
+        <text x="${px}" y="${py + 3.5}" text-anchor="middle" font-size="9" font-weight="700" fill="${isSel ? '#ffffff' : meta.color}">${meta.short}</text>
+        <title>${esc(poi.name)} (${poi.walkMin} min a pé · ${poi.distM}m)</title>
+        ${isSel ? `<text x="${px}" y="${py > cy ? py + 22 : py - 15}" text-anchor="middle" font-size="10" font-weight="700" fill="#111111" stroke="#ffffff" stroke-width="3.5" paint-order="stroke" class="minimap-pin-lbl">${esc(shortName)}</text>` : ''}
       </g>
     `;
   }).join('');
 
   const floodSvg = flood
     ? `
-      <g opacity="0.85">
-        <path d="M ${cx + 28} ${cy + 42} Q ${cx + 84} ${cy + 16}, ${cx + 126} ${cy + 64} Q ${cx + 92} ${cy + 104}, ${cx + 36} ${cy + 88} Z"
-              fill="rgba(59, 148, 178, 0.16)" stroke="rgba(31, 111, 130, 0.45)" stroke-width="1.2" stroke-dasharray="4 3" />
-        <text x="${cx + 82}" y="${cy + 68}" text-anchor="middle" font-size="9" font-weight="700" fill="#1f6f82">Zona atenção hídrica</text>
+      <g opacity="0.88">
+        <path d="M ${cx + 42} ${cy + 46} Q ${cx + 106} ${cy + 18}, ${cx + 150} ${cy + 68} Q ${cx + 114} ${cy + 112}, ${cx + 50} ${cy + 96} Z"
+              fill="rgba(193, 53, 21, 0.10)" stroke="rgba(193, 53, 21, 0.45)" stroke-width="1.2" stroke-dasharray="4 3" />
+        <text x="${cx + 98}" y="${cy + 72}" text-anchor="middle" font-size="9" font-weight="700" fill="#c13515">Atenção hídrica</text>
       </g>
     `
     : '';
 
   const filterChips = [
     { key: 'todos', label: `Todos (${pois.length})` },
-    { key: 'transporte', label: 'Transporte' },
-    { key: 'mercado', label: 'Mercado' },
-    { key: 'parque', label: 'Parque' },
-    { key: 'saude', label: 'Saúde' },
-    { key: 'educacao', label: 'Escola' },
+    { key: 'academias', label: 'Academias' },
+    { key: 'parques', label: 'Parques' },
+    { key: 'escolas', label: 'Escolas' },
+    { key: 'shoppings', label: 'Shoppings & Mercados' },
+    { key: 'saude_mobilidade', label: 'Metrô & Saúde' },
   ];
 
+  const activeMeta = activePoi ? (CAT_META[activePoi.cat] || CAT_META.comercio) : null;
+
   return `
-    <div class="minimap-shell" data-minimap-root>
+    <div class="minimap-shell imap-airbnb" data-minimap-root data-map-zoom="${clampedZoom}">
       <div class="minimap-toolbar">
-        <div class="minimap-chips" role="tablist" aria-label="Filtrar pontos de interesse">
+        <div class="minimap-chips" role="tablist" aria-label="Filtrar lugares ao redor">
           ${filterChips.map((c) => `
             <button type="button" class="minimap-chip ${activeFilter === c.key ? 'is-active' : ''}" data-minimap-filter="${c.key}">
               ${c.label}
             </button>
           `).join('')}
         </div>
-        <span class="minimap-source-pill">${esc(osmSource)} · 500m / 800m</span>
+        <span class="minimap-source-pill">${esc(osmSource)}</span>
       </div>
 
-      <div class="minimap-canvas-box">
-        <svg viewBox="0 0 ${W} ${H}" class="minimap-svg" role="img" aria-label="Mapa de entorno do imóvel com raios de 500m e 800m">
+      <div class="minimap-canvas-box imap-stage" data-map-stage>
+        <div class="imap-controls" aria-label="Controles de zoom do mapa">
+          <button type="button" class="imap-ctrl-btn" data-map-zoom-in title="Aproximar">+</button>
+          <button type="button" class="imap-ctrl-btn" data-map-zoom-out title="Afastar">−</button>
+          <button type="button" class="imap-ctrl-btn imap-ctrl-reset" data-map-reset title="Centralizar">⌖</button>
+        </div>
+
+        <svg viewBox="0 0 ${W} ${H}" class="minimap-svg imap-svg" data-map-svg role="img" aria-label="Mapa interativo do entorno com raios de 5 e 10 minutos a pé">
           <defs>
-            <radialGradient id="mmBg" cx="50%" cy="50%" r="58%">
-              <stop offset="0%" stop-color="rgba(255,255,255,0.92)" />
-              <stop offset="68%" stop-color="rgba(235,244,234,0.62)" />
-              <stop offset="100%" stop-color="rgba(221,240,242,0.45)" />
-            </radialGradient>
-            <pattern id="mmGrid" width="24" height="24" patternUnits="userSpaceOnUse">
-              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(45,112,51,0.065)" stroke-width="1" />
+            <pattern id="imapBlocks" width="44" height="36" patternUnits="userSpaceOnUse">
+              <rect x="4" y="4" width="36" height="28" rx="4" fill="#f3f3f2" />
             </pattern>
           </defs>
 
-          <rect x="0" y="0" width="${W}" height="${H}" rx="18" fill="url(#mmBg)" />
-          <rect x="0" y="0" width="${W}" height="${H}" rx="18" fill="url(#mmGrid)" />
+          <g data-map-viewport transform="translate(${cx} ${cy}) scale(${clampedZoom}) translate(${-cx} ${-cy})">
+            <!-- Base streets + crisp Airbnb Carto-Positron monochrome urban blocks -->
+            <rect x="-120" y="-120" width="${W + 240}" height="${H + 240}" fill="#ffffff" />
+            <rect x="-80" y="-80" width="${W + 160}" height="${H + 160}" fill="url(#imapBlocks)" />
 
-          <!-- Subtle diagonal urban avenues -->
-          <path d="M 24 ${H - 36} Q ${cx - 40} ${cy + 12}, ${W - 22} 38" fill="none" stroke="rgba(45,112,51,0.11)" stroke-width="3" stroke-linecap="round" />
-          <path d="M 52 24 Q ${cx + 22} ${cy - 8}, ${W - 44} ${H - 22}" fill="none" stroke="rgba(31,111,130,0.09)" stroke-width="2.2" stroke-linecap="round" />
+            <!-- Park green urban polygons -->
+            <rect x="${cx - 165}" y="${cy + 34}" width="66" height="44" rx="10" fill="#e6f4ea" stroke="#cce8d3" stroke-width="1" />
+            <rect x="${cx + 98}" y="${cy - 96}" width="54" height="34" rx="8" fill="#e6f4ea" stroke="#cce8d3" stroke-width="1" />
 
-          ${floodSvg}
+            <!-- Arterial avenues (pure white roads with subtle border) -->
+            <path d="M -40 ${H - 42} Q ${cx - 48} ${cy + 14}, ${W + 40} 36" fill="none" stroke="#e2e2e0" stroke-width="9" stroke-linecap="round" />
+            <path d="M -40 ${H - 42} Q ${cx - 48} ${cy + 14}, ${W + 40} 36" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round" />
+            <path d="M 54 -30 Q ${cx + 22} ${cy - 8}, ${W - 32} ${H + 30}" fill="none" stroke="#e2e2e0" stroke-width="7.5" stroke-linecap="round" />
+            <path d="M 54 -30 Q ${cx + 22} ${cy - 8}, ${W - 32} ${H + 30}" fill="none" stroke="#ffffff" stroke-width="5.2" stroke-linecap="round" />
 
-          <!-- 800m walking ring (~10 min) -->
-          <circle cx="${cx}" cy="${cy}" r="${r800.toFixed(1)}" fill="rgba(71,156,77,0.035)" stroke="rgba(45,112,51,0.22)" stroke-width="1.2" stroke-dasharray="5 4" />
-          <text x="${cx + r800 - 4}" y="${cy - 6}" text-anchor="end" font-size="9.5" font-weight="600" fill="#4f6354">800m · 10 min</text>
+            ${floodSvg}
 
-          <!-- 500m walking ring (~6 min) -->
-          <circle cx="${cx}" cy="${cy}" r="${r500.toFixed(1)}" fill="rgba(71,156,77,0.06)" stroke="rgba(45,112,51,0.34)" stroke-width="1.4" />
-          <text x="${cx + r500 - 4}" y="${cy - 6}" text-anchor="end" font-size="9.5" font-weight="700" fill="#2d7033">500m · 6 min</text>
+            <!-- 10-min walking isochrone (800m) -->
+            <circle cx="${cx}" cy="${cy}" r="${r800.toFixed(1)}" fill="rgba(17,17,17,0.02)" stroke="#717171" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="5 4" />
+            <text x="${cx}" y="${(cy - r800 - 5).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="600" fill="#6a6a6a" stroke="#ffffff" stroke-width="3" paint-order="stroke">10 min a pé · 800m</text>
 
-          <!-- POI pins -->
-          ${pinsSvg}
+            <!-- 5-min walking isochrone (400m) -->
+            <circle cx="${cx}" cy="${cy}" r="${r400.toFixed(1)}" fill="rgba(17,17,17,0.035)" stroke="#111111" stroke-opacity="0.55" stroke-width="1.35" />
+            <text x="${cx}" y="${(cy - r400 - 5).toFixed(1)}" text-anchor="middle" font-size="9" font-weight="700" fill="#111111" stroke="#ffffff" stroke-width="3" paint-order="stroke">5 min · 400m</text>
 
-          <!-- Property Center Pin -->
-          <circle cx="${cx}" cy="${cy}" r="16" fill="rgba(71,156,77,0.18)" />
-          <circle cx="${cx}" cy="${cy}" r="8" fill="#479c4d" stroke="#ffffff" stroke-width="2.5" />
+            <!-- POI pins -->
+            ${pinsSvg}
+
+            <!-- Property Home Pin -->
+            <circle cx="${cx}" cy="${cy}" r="18" fill="rgba(17,17,17,0.12)" />
+            <circle cx="${cx}" cy="${cy}" r="9" fill="#111111" stroke="#ffffff" stroke-width="2.6" />
+            <circle cx="${cx}" cy="${cy}" r="2.6" fill="#ffffff" />
+          </g>
         </svg>
 
-        <div class="minimap-hud" data-minimap-hud>
-          <span class="minimap-hud-dot"></span>
-          <span data-minimap-hud-text>
-            ${esc(filtered[0] ? `${filtered[0].name} · ${filtered[0].distM}m (~${filtered[0].walkMin} min a pé)` : 'Clique ou passe o cursor em um pino do entorno')}
+        <div class="minimap-hud imap-hud-card" data-minimap-hud>
+          <div class="imap-hud-main">
+            <span class="imap-hud-badge" data-minimap-hud-cat>${esc(activeMeta?.label || 'Entorno')}</span>
+            <strong data-minimap-hud-name>${esc(activePoi ? activePoi.name : 'Toque em um pino no mapa')}</strong>
+          </div>
+          <span class="imap-hud-meta" data-minimap-hud-text>
+            ${esc(activePoi ? `${activePoi.walkMin} min a pé · ${activePoi.distM}m · ★ ${activePoi.rating} · ${activePoi.boost}` : 'Arraste o mapa ou use + / − para explorar')}
           </span>
         </div>
       </div>

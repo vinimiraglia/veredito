@@ -629,8 +629,12 @@ export function computeCetAndAmortization(preco, cash, financing, options = {}) 
   }
 
   // Extra amortization simulation: biennial FGTS (~3.5% of financed) + annual extra (13th salary ~0.85x installment)
-  const fgtsBienal = Number(options.fgtsBienal ?? roundTo(fin * 0.035, 500));
-  const aporteAnual = Number(options.aporteAnual ?? roundTo(parcSacCet * 0.85, 250));
+  const fgtsBienal = (options.fgtsBienal !== undefined && options.fgtsBienal !== null)
+    ? Math.max(0, Number(options.fgtsBienal))
+    : roundTo(fin * 0.035, 500);
+  const aporteAnual = (options.aporteAnual !== undefined && options.aporteAnual !== null)
+    ? Math.max(0, Number(options.aporteAnual))
+    : roundTo(parcSacCet * 0.85, 250);
   const amortBase = fin / nMes;
   let saldo = fin;
   let saldoBase = fin;
@@ -643,8 +647,8 @@ export function computeCetAndAmortization(preco, cash, financing, options = {}) 
     if (saldo > 0) {
       jurosComExtra += saldo * rMesCet;
       saldo -= amortBase;
-      if (m % 12 === 0 && saldo > 0) saldo -= aporteAnual;
-      if (m % 24 === 0 && saldo > 0) saldo -= fgtsBienal;
+      if (m % 12 === 0 && saldo > 0 && aporteAnual > 0) saldo -= aporteAnual;
+      if (m % 24 === 0 && saldo > 0 && fgtsBienal > 0) saldo -= fgtsBienal;
       saldo = Math.max(0, saldo);
       mesesComExtra = m;
     }
@@ -773,17 +777,26 @@ export function computeNeighborhoodIntel(prop, b, lotGeoRisk, walkScore) {
   };
 }
 
-export function computeAmenitiesProfile(prop, b, walkScore) {
+export const LIFESTYLE_PREFS_META = [
+  { id: 'filhos', label: 'Tenho filhos', catId: 'escolas', desc: 'Prioriza escolas e colégios a pé' },
+  { id: 'pet', label: 'Tenho pet', catId: 'parques', desc: 'Prioriza parques, praças e áreas verdes' },
+  { id: 'academia', label: 'Vou à academia', catId: 'academias', desc: 'Prioriza academias e estúdios perto' },
+  { id: 'metro', label: 'Uso metrô / a pé', catId: 'saude_mobilidade', desc: 'Prioriza estações e saúde rápida' },
+  { id: 'homeOffice', label: 'Home office', catId: 'shoppings', desc: 'Prioriza mercados, cafés e shoppings' },
+];
+
+export function computeAmenitiesProfile(prop, b, walkScore, lifestylePrefs = null) {
   const bairro = b.name || prop.bairro || 'Bairro';
   const pois = Array.isArray(prop?.qa?.osmPois) ? prop.qa.osmPois : [];
   const nearArr = Array.isArray(prop?.near) ? prop.near : [];
   const anchorName = nearArr[0]?.[1] || b.st || `Eixo central de ${bairro}`;
   const anchorDistM = Number(nearArr[0]?.[0]) || Number(b.st_m) || 500;
   const walkMin = (m) => `${Math.max(2, Math.round(m / 80))} min a pé`;
+  const prefs = lifestylePrefs && typeof lifestylePrefs === 'object' ? lifestylePrefs : {};
 
   const matchPois = (cats) => pois.filter((p) => cats.includes(p.cat)).slice(0, 3);
   const parkPois = matchPois(['parque']);
-  const marketPois = matchPois(['mercado', 'comercio']);
+  const marketPois = matchPois(['mercado', 'shopping', 'comercio', 'gastronomia']);
   const schoolPois = matchPois(['escola', 'educacao']);
   const healthPois = matchPois(['saude', 'farmacia']);
   const transitPois = matchPois(['transporte']);
@@ -792,9 +805,10 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
   const highWalk = walkScore >= 84;
   const dScale = highWalk ? 1.0 : 1.35;
 
-  const categories = [
+  const rawCategories = [
     {
       id: 'academias',
+      prefKey: 'academia',
       title: 'Academias & Bem-estar',
       impactLabel: 'Alta atratividade p/ locatários',
       valorizacaoPct: highWalk ? 1.6 : 0.9,
@@ -807,6 +821,7 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
     },
     {
       id: 'parques',
+      prefKey: 'pet',
       title: 'Parques & Áreas Verdes',
       impactLabel: 'Maior prêmio estrutural no m²',
       valorizacaoPct: highWalk || parkPois.length ? 3.2 : 1.4,
@@ -819,6 +834,7 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
     },
     {
       id: 'escolas',
+      prefKey: 'filhos',
       title: 'Escolas & Universidades',
       impactLabel: 'Sustenta liquidez familiar',
       valorizacaoPct: highWalk || schoolPois.length ? 1.9 : 1.1,
@@ -831,6 +847,7 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
     },
     {
       id: 'shoppings',
+      prefKey: 'homeOffice',
       title: 'Shoppings, Mercados & Gastronomia',
       impactLabel: 'Rotina resolvida a pé',
       valorizacaoPct: highWalk || marketPois.length ? 2.1 : 1.0,
@@ -843,6 +860,7 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
     },
     {
       id: 'saude_mobilidade',
+      prefKey: 'metro',
       title: 'Saúde & Mobilidade',
       impactLabel: 'Protege valor de revenda',
       valorizacaoPct: anchorDistM <= 650 || transitPois.length ? 2.3 : 0.9,
@@ -857,8 +875,39 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
     },
   ];
 
+  const categories = rawCategories.map((cat) => {
+    const prioritized = Boolean(prefs[cat.prefKey]);
+    const closestM = Math.min(...cat.places.map((pl) => Number(pl.distM) || 600));
+    const catScore = clamp(Number((10 - closestM / 180).toFixed(1)), 5.0, 9.8);
+    return { ...cat, prioritized, closestM, catScore };
+  });
+
+  // Sort prioritized pillars to the top for instant visibility
+  const activePrefs = LIFESTYLE_PREFS_META.filter((m) => Boolean(prefs[m.id]));
+  if (activePrefs.length > 0) {
+    categories.sort((a, bCat) => Number(bCat.prioritized) - Number(a.prioritized));
+  }
+
   const totalPremiumPct = Number(categories.reduce((acc, c) => acc + c.valorizacaoPct, 0).toFixed(1));
-  const lifestyleScore = Number(clamp(6.0 + (walkScore / 100) * 3.1 + (highWalk ? 0.5 : 0.1), 5.0, 9.7).toFixed(1));
+  const baseScore = clamp(6.0 + (walkScore / 100) * 3.1 + (highWalk ? 0.5 : 0.1), 5.0, 9.7);
+
+  // When user customizes lifestyle preferences, weight the selected pillars heavily (2.2x)
+  let personalizedScore = baseScore;
+  if (activePrefs.length > 0) {
+    let wSum = 0;
+    let vSum = 0;
+    categories.forEach((c) => {
+      const w = c.prioritized ? 2.4 : 0.7;
+      wSum += w;
+      vSum += c.catScore * w;
+    });
+    personalizedScore = clamp(0.45 * baseScore + 0.55 * (vSum / wSum), 4.8, 9.8);
+  }
+  const lifestyleScore = Number(personalizedScore.toFixed(1));
+
+  const prefSummary = activePrefs.length
+    ? ` Calibrado para o seu perfil (${activePrefs.map((x) => x.label.toLowerCase()).join(', ')}).`
+    : '';
 
   return {
     lifestyleScore,
@@ -866,7 +915,8 @@ export function computeAmenitiesProfile(prop, b, walkScore) {
     anchorName,
     anchorDistM,
     categories,
-    summary: `Em ${bairro}, a combinação de academias, parques, escolas, mercados/shoppings e ${anchorName} sustenta cerca de +${totalPremiumPct}% de valorização estrutural no m².`,
+    activePrefs: activePrefs.map((x) => x.id),
+    summary: `Em ${bairro}, a combinação de academias, parques, escolas, mercados/shoppings e ${anchorName} sustenta cerca de +${totalPremiumPct}% de valorização estrutural no m².${prefSummary}`,
   };
 }
 
@@ -1355,7 +1405,7 @@ export function evaluateProperty(rawProp, options = {}) {
   const taxAnalysis = computeTaxAnalysis(prop, rental, cash);
   const { builderRisk, roomAudit } = computeBuilderAndRoomAudit(prop, reforma);
   const neighborhoodIntel = computeNeighborhoodIntel(prop, b, lotGeoRisk, walkScore);
-  const amenitiesProfile = computeAmenitiesProfile(prop, b, walkScore);
+  const amenitiesProfile = computeAmenitiesProfile(prop, b, walkScore, options.lifestylePrefs);
   const stressTest = computeStressTest(prop, cetFinancing, rental);
   const typologyLiquidity = computeTypologyLiquidity(prop, b, valuation, walkScore);
 

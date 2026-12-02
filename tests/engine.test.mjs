@@ -345,9 +345,10 @@ test('IBGE 2022 micro-profile, 12m Short-Stay seasonality, Lot Geo-Risk, live ma
   assert.ok(simulateNegotiationOffer(ev, 8).whatsappText.includes('-6%'));
 });
 
-import { AGENT_ROSTER, evaluateAgentCouncil } from '../frontend/js/engine/agents.js';
-import { getSpecialistPrompts, answerSpecialistOffline } from '../frontend/js/engine/agentChat.js';
+import { AGENT_ROSTER, evaluateAgentCouncil, compareWithAgentCouncil } from '../frontend/js/engine/agents.js';
+import { getSpecialistPrompts, answerSpecialistOffline, runCouncilRoundtableOffline } from '../frontend/js/engine/agentChat.js';
 import { WOBNIMO_CAST, stanceToWobnimoState, renderDotMascot } from '../frontend/js/components/mascots.js';
+import { buildEnrichedPois, renderNeighborhoodMiniMap } from '../frontend/js/components/minimap.js';
 
 test('7-Specialist Dot Agent Council (with Nina) + all 5 analytical upgrades compute accurately', () => {
   assert.equal(AGENT_ROSTER.length, 7);
@@ -387,6 +388,57 @@ test('7-Specialist Dot Agent Council (with Nina) + all 5 analytical upgrades com
   assert.equal(stanceToWobnimoState('aprova'), 'celebrating');
   assert.equal(stanceToWobnimoState('negociar'), 'thinking');
   assert.equal(stanceToWobnimoState('alerta'), 'surprised');
+});
+
+test('Pillars 1, 2 & 3: Interactive Map, Council Roundtable, Nina Lifestyle Prefs, Caco Sliders & 7-Agent Comparator Votes', () => {
+  // 1. Interactive map builds enriched POIs (including gyms, parks, schools, shopping) and renders zoom/5min/10min rings
+  const evBase = evaluateProperty(CATALOG_PROPERTIES[3], { goal: 'moradia' });
+  const pois = buildEnrichedPois(evBase.property, evBase.neighborhood, evBase.amenitiesProfile);
+  assert.ok(pois.length >= 5);
+  assert.ok(pois.some((p) => p.group === 'academias'));
+  assert.ok(pois.some((p) => p.group === 'parques'));
+  const mapHtml = renderNeighborhoodMiniMap(evBase.property, evBase.neighborhood, 'todos', {
+    amenitiesProfile: evBase.amenitiesProfile,
+    zoom: 1.2,
+  });
+  assert.ok(mapHtml.includes('5 min · 400m'));
+  assert.ok(mapHtml.includes('10 min a pé · 800m'));
+  assert.ok(mapHtml.includes('data-map-zoom-in'));
+
+  // 2. Roundtable Debate selects relevant panel, bridges turns, and produces synthesis
+  const rt = runCouncilRoundtableOffline('Vale financiar 80% e alugar no Airbnb?', evBase);
+  assert.equal(rt.ok, true);
+  assert.ok(rt.turns.length >= 3);
+  assert.equal(rt.turns[0].agentId, 'rafa');
+  assert.ok(rt.turns[1].reply.includes('Complementando Rafa'));
+  assert.ok(rt.synthesis.includes('Síntese da Mesa'));
+
+  // 3A. Nina Lifestyle Profile prioritizes selected pillars
+  const evPetFilhos = evaluateProperty(CATALOG_PROPERTIES[3], {
+    goal: 'moradia',
+    lifestylePrefs: { pet: true, filhos: true },
+  });
+  assert.deepEqual(evPetFilhos.amenitiesProfile.activePrefs.sort(), ['filhos', 'pet']);
+  assert.equal(evPetFilhos.amenitiesProfile.categories[0].prioritized, true);
+  assert.equal(evPetFilhos.amenitiesProfile.categories[1].prioritized, true);
+
+  // 3B. Caco live sliders (age -> MIP/DFI CET; zero extra amortization -> full 30y term)
+  const evOlderNoExtra = evaluateProperty(CATALOG_PROPERTIES[3], {
+    goal: 'moradia',
+    buyerAge: 55,
+    fgtsBienal: 0,
+    aporteAnual: 0,
+  });
+  assert.ok(evOlderNoExtra.cetFinancing.cetAa > evBase.cetFinancing.cetAa);
+  assert.equal(evOlderNoExtra.cetFinancing.fgtsAmort.anosComExtra, 30);
+  assert.equal(evOlderNoExtra.cetFinancing.fgtsAmort.jurosEconomizados, 0);
+
+  // 3C. 7-Specialist Votes in Comparar tab
+  const evPinheiros = evaluateProperty(CATALOG_PROPERTIES[0], { goal: 'moradia' });
+  const cmpCouncil = compareWithAgentCouncil([evBase, evPinheiros]);
+  assert.equal(cmpCouncil.agentVotes.length, 7);
+  assert.equal(cmpCouncil.tally.length, 2);
+  assert.ok(cmpCouncil.tally[0] + cmpCouncil.tally[1] <= 7);
 });
 
 

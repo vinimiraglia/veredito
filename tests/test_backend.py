@@ -485,5 +485,23 @@ def test_specialist_agent_council_and_knowledge_bases(tmp_path):
     assert chat_julia.status_code == 200
     assert "Penhora" in chat_julia.json()["reply"]
 
+    # 5. Multi-specialist Roundtable debate endpoint (/api/agents/roundtable)
+    rt_res = client.post(
+        "/api/agents/roundtable",
+        json={"message": "Vale financiar 80% e alugar no Airbnb?", "property": prop, "goal": "investimento"},
+    )
+    assert rt_res.status_code == 200
+    rt = rt_res.json()
+    assert rt["ok"] is True
+    assert len(rt["turns"]) >= 3
+    assert rt["turns"][0]["agentId"] == "rafa"
+    assert "Complementando Rafa" in rt["turns"][1]["reply"]
+    assert "Síntese da Mesa" in rt["synthesis"]
+
+    # 6. OSM categorizer recognizes academias and shoppings for Nina
+    from backend.osm import _categorize_tags
+    assert _categorize_tags({"leisure": "fitness_centre"}) == "academia"
+    assert _categorize_tags({"shop": "mall"}) == "shopping"
+
 
 

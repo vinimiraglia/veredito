@@ -35,6 +35,10 @@ def bearing_deg(lat1: float, lon1: float, lat2: float, lon2: float) -> int:
 def _categorize_tags(tags: dict[str, str]) -> str | None:
     if tags.get("railway") in {"station", "subway_entrance", "tram_stop"} or tags.get("public_transport") == "station":
         return "transporte"
+    if tags.get("leisure") in {"fitness_centre", "sports_centre"} or tags.get("sport") in {"fitness", "gym"}:
+        return "academia"
+    if tags.get("shop") in {"mall", "department_store"}:
+        return "shopping"
     if tags.get("shop") in {"supermarket", "convenience", "bakery"}:
         return "mercado"
     if tags.get("amenity") in {"pharmacy", "hospital", "clinic"}:
@@ -53,7 +57,7 @@ def compute_walk_score_from_pois(pois: list[dict[str, Any]], base_score: int = 7
         return max(42, min(95, base_score))
     cats = {p["cat"] for p in pois}
     close_cnt = sum(1 for p in pois if p["distM"] <= 500)
-    score = 48 + len(cats) * 7 + min(20, close_cnt * 3)
+    score = 48 + len(cats) * 6 + min(20, close_cnt * 3)
     return max(42, min(95, int(round(score))))
 
 
@@ -126,13 +130,15 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
     [out:json][timeout:6];
     (
       node["railway"~"station|subway_entrance"](around:{radius_m},{lat},{lon});
-      node["shop"~"supermarket|bakery"](around:{radius_m},{lat},{lon});
-      node["amenity"~"pharmacy|hospital|school|restaurant|cafe"](around:{radius_m},{lat},{lon});
-      node["leisure"="park"](around:{radius_m},{lat},{lon});
+      node["leisure"~"park|fitness_centre|sports_centre"](around:{radius_m},{lat},{lon});
+      way["leisure"~"park|fitness_centre"](around:{radius_m},{lat},{lon});
+      node["shop"~"supermarket|bakery|mall|department_store"](around:{radius_m},{lat},{lon});
+      way["shop"="mall"](around:{radius_m},{lat},{lon});
+      node["amenity"~"pharmacy|hospital|school|university|college|restaurant|cafe"](around:{radius_m},{lat},{lon});
       way["highway"~"motorway|trunk|primary"](around:380,{lat},{lon});
       way["waterway"~"river|stream|canal"](around:350,{lat},{lon});
     );
-    out center 60;
+    out center 80;
     """
     try:
         async with httpx.AsyncClient(timeout=5.5) as client:
@@ -177,7 +183,7 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
                 }
             )
         pois.sort(key=lambda p: p["distM"])
-        pois = pois[:14]
+        pois = pois[:18]
         if pois:
             return {
                 "osmSource": "osm_live",
@@ -198,10 +204,12 @@ async def fetch_osm_pois(lat: float, lon: float, radius_m: int = 800, fallback_p
     walk_score = max(42, min(95, int(round(base_score * 0.72 + (22 if st_m < 450 else 15 if st_m < 850 else 7)))))
     fallback_pois = [
         {"name": st_name, "cat": "transporte", "distM": st_m, "walkMin": max(1, int(round(st_m / 80))), "bearingDeg": 42},
+        {"name": f"Academia Smart / Bluefit · {nb_name}", "cat": "academia", "distM": min(640, max(210, st_m - 90)), "walkMin": max(3, int(round(min(640, max(210, st_m - 90)) / 80))), "bearingDeg": 92},
         {"name": f"Supermercado & Hortifruti · {nb_name}", "cat": "mercado", "distM": min(750, max(190, st_m - 140)), "walkMin": max(2, int(round(max(190, st_m - 140) / 80))), "bearingDeg": 135},
-        {"name": f"Área Verde / Praça · {nb_name}", "cat": "parque", "distM": min(780, max(280, st_m + 90)), "walkMin": max(3, int(round(min(780, max(280, st_m + 90)) / 80))), "bearingDeg": 225},
+        {"name": f"Shopping & Polo Gastronômico · {nb_name}", "cat": "shopping", "distM": min(820, max(440, st_m + 180)), "walkMin": max(5, int(round(min(820, max(440, st_m + 180)) / 80))), "bearingDeg": 265},
+        {"name": f"Área Verde / Parque · {nb_name}", "cat": "parque", "distM": min(780, max(280, st_m + 90)), "walkMin": max(3, int(round(min(780, max(280, st_m + 90)) / 80))), "bearingDeg": 225},
         {"name": f"Farmácia & Clínica · {nb_name}", "cat": "saude", "distM": min(720, max(230, st_m - 60)), "walkMin": max(3, int(round(max(230, st_m - 60) / 80))), "bearingDeg": 308},
-        {"name": f"Colégio & Serviços · {nb_name}", "cat": "educacao", "distM": min(790, max(360, st_m + 150)), "walkMin": max(4, int(round(min(790, max(360, st_m + 150)) / 80))), "bearingDeg": 176},
+        {"name": f"Colégio & Campus · {nb_name}", "cat": "educacao", "distM": min(790, max(360, st_m + 150)), "walkMin": max(4, int(round(min(790, max(360, st_m + 150)) / 80))), "bearingDeg": 176},
     ]
     return {
         "osmSource": "regional_gis",
