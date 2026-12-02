@@ -1275,54 +1275,94 @@ function stanceBadgeClass(stance) {
   return 'dot-stance-negociar';
 }
 
+function cleanPlaceText(str) {
+  return String(str || '')
+    .replace(/\s*\(Base Auditada[^)]*\)/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function formatLocationLine(p) {
+  const bairro = cleanPlaceText(p.bairro);
+  const cidade = cleanPlaceText(p.cidade);
+  const loc = bairro && cidade && bairro.toLowerCase() !== cidade.toLowerCase() ? `${bairro} · ${cidade}` : bairro || cidade;
+  const vagas = p.vagas === 0 ? 'Sem vaga' : `${p.vagas} vaga${p.vagas === 1 ? '' : 's'}`;
+  return [loc, `${p.m2Min}m²`, vagas, cleanPlaceText(p.ent)].filter(Boolean).join(' · ');
+}
+
 function renderVerdictHeroCard(ev) {
   const p = ev.property;
   const lowConf = ev.confidence.pct < 80;
   const diffSign = ev.valuation.diffFairPct > 0 ? '+' : '';
   const council = evaluateAgentCouncil(ev);
+  const cleanPropName = cleanPlaceText(p.nome);
 
-  const dotsRailHtml = council.agents
-    .map(
-      (ag) => `
-        <button type="button" class="council-dot-pill" data-open-story="${ag.primaryStory}" title="Abrir análise de ${escapeHtml(ag.name)} (${escapeHtml(ag.role)})">
-          <span class="council-dot-avatar">
-            ${renderDotMascot(ag.mascotId, { size: 44, stance: ag.stance })}
+  const estimatedFieldNames = Object.entries(p.qa?.extractedFields || {})
+    .filter(([, status]) => status !== 'real')
+    .map(([key]) => ({ preco: 'preço', area: 'metragem', condominio: 'condomínio', iptu: 'IPTU', vagas: 'vagas', entorno: 'entorno' }[key] || key));
+
+  const lowConfBanner = lowConf
+    ? `
+      <div class="verdict-conf-callout">
+        <div class="verdict-conf-copy">
+          <strong>Precisão parcial (${ev.confidence.pct}%)</strong>
+          <span>
+            ${estimatedFieldNames.length
+              ? `Estimamos ${estimatedFieldNames.slice(0, 3).join(', ')} pela média do bairro porque o portal ocultou esses campos.`
+              : 'Alguns dados do anúncio foram estimados pela referência do bairro.'}
           </span>
-          <span class="council-dot-info">
-            <strong>${escapeHtml(ag.name)}</strong>
-            <span>${escapeHtml(ag.shortRole)}</span>
-          </span>
-          <span class="council-dot-score ${stanceBadgeClass(ag.stance)}">${ag.score.toFixed(1)}</span>
+        </div>
+        <button type="button" class="verdict-conf-btn" id="btn-hero-boost-paste">
+          Colar texto para 100% →
         </button>
-      `
-    )
-    .join('');
+      </div>
+    `
+    : '';
 
   return `
     <article class="openai-verdict-card">
       <div class="openai-verdict-body">
         <div class="verdict-calm-meta">
-          <span>${escapeHtml(p.bairro)} · ${escapeHtml(p.cidade)} · ${p.m2Min}m² · ${p.vagas} vaga${p.vagas === 1 ? '' : 's'} · ${escapeHtml(p.ent)}</span>
+          <span>${escapeHtml(formatLocationLine(p))}</span>
           <span class="verdict-calm-trust ${lowConf ? 'is-low' : ''}">
-            ${lowConf
-              ? `Confiança ${ev.confidence.pct}% · <button type="button" class="text-link-btn" id="btn-hero-boost-paste" style="font-size:12px;">Colar texto para 100% →</button>`
-              : `✓ Confiança ${ev.confidence.pct}% (${ev.confidence.realCount}/6 reais)`}
+            ${lowConf ? `Confiança ${ev.confidence.pct}%` : `✓ Confiança ${ev.confidence.pct}% (${ev.confidence.realCount}/6 reais)`}
           </span>
         </div>
 
         <div class="openai-verdict-head">
           <p class="verdict-calm-prop">
-            ${escapeHtml(p.nome)}${p.url ? ` · <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" style="font-size:13.5px;">Ver anúncio ↗</a>` : ''}
+            ${escapeHtml(cleanPropName)}${p.url ? ` · <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" style="font-size:13px;">Ver anúncio ↗</a>` : ''}
           </p>
           <h1 class="verdict-calm-headline">${escapeHtml(ev.verdict.headline)}</h1>
-          <p class="council-consensus-line">${escapeHtml(council.consensusLine)} · ${escapeHtml(council.synthesisNote)}</p>
+          <p class="verdict-votes-sub">${escapeHtml(council.consensusLine)}</p>
         </div>
+
+        <div class="verdict-explain-block">
+          <p class="verdict-narrative">${escapeHtml(council.executiveNarrative)}</p>
+
+          <div class="verdict-takeaways">
+            <div class="verdict-takeaway-col">
+              <span class="takeaway-label is-pro">A favor</span>
+              <ul>
+                ${council.pros.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+              </ul>
+            </div>
+            <div class="verdict-takeaway-col">
+              <span class="takeaway-label is-warn">Pontos de atenção</span>
+              <ul>
+                ${council.watchouts.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        ${lowConfBanner}
 
         <div class="verdict-numbers-rail">
           <div class="verdict-num-item">
             <span>Consenso (${ev.goal === 'investimento' ? 'Investimento' : 'Moradia'})</span>
-            <strong>${council.consensusScore.toFixed(1)}<span style="font-size:16px;font-weight:500;color:var(--muted-fg);"> / 10</span></strong>
-            <small>Moradia ${ev.scores.scoreMoradia.toFixed(1)} · Invest. ${ev.scores.scoreInvestimento.toFixed(1)}</small>
+            <strong>${council.consensusScore.toFixed(1)}<span style="font-size:15px;font-weight:500;color:var(--muted-fg);"> / 10</span></strong>
+            <small>Moradia ${council.consensusMoradia.toFixed(1)} · Invest. ${council.consensusInvestimento.toFixed(1)}</small>
           </div>
           <div class="verdict-num-item">
             <span>Preço pedido</span>
@@ -1333,16 +1373,6 @@ function renderVerdictHeroCard(ev) {
             <span>Alvo recomendado</span>
             <strong class="text-primary">${formatBRL(ev.negotiation.anchorOffer)}</strong>
             <small>Justo hedônico: ${formatBRL(ev.valuation.fairMid)}</small>
-          </div>
-        </div>
-
-        <div class="council-strip-wrap">
-          <div class="council-strip-label">
-            <span>Conclusão formada por 6 especialistas</span>
-            <span>Toque em um agente para ver a base de conhecimento</span>
-          </div>
-          <div class="council-dots-strip">
-            ${dotsRailHtml}
           </div>
         </div>
       </div>
@@ -1368,37 +1398,25 @@ function renderAnalysisTopicCards(ev) {
 
   const cardsHtml = council.agents
     .map((ag) => {
-      const subLinksHtml =
+      const kbText = ag.knowledgeBase.sources.join(' · ');
+      const subLinksInline =
         ag.stories.length > 1
-          ? `
-            <div class="agent-sublinks">
-              ${ag.stories
-                .map(
-                  (st) => `
-                    <button type="button" class="agent-sublink-btn" data-open-story="${st.id}">
-                      ${escapeHtml(st.label)}
-                    </button>
-                  `
-                )
-                .join('')}
-            </div>
-          `
+          ? `<div class="agent-inline-tabs">${ag.stories
+              .map(
+                (st) => `<button type="button" class="agent-inline-link" data-open-story="${st.id}">${escapeHtml(st.label)}</button>`
+              )
+              .join('<span class="agent-inline-sep">·</span>')}</div>`
           : '';
 
-      const kbText = ag.knowledgeBase.sources.join(' · ');
-
       return `
-        <article class="agent-insight-card" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
+        <article class="agent-insight-card agent-card-minimal" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
           <div class="agent-card-top">
             <div class="agent-card-identity">
-              <div class="agent-mascot-frame" style="background:${ag.accentSoft};">
-                ${renderDotMascot(ag.mascotId, { size: 72, stance: ag.stance })}
+              <div class="agent-mascot-clean">
+                ${renderDotMascot(ag.mascotId, { size: 70, stance: ag.stance })}
               </div>
               <div class="agent-id-copy">
-                <div class="agent-id-name-row">
-                  <strong>${escapeHtml(ag.name)}</strong>
-                  <span class="agent-weight-tag">Peso ${Math.round(ag.weight * 100)}%</span>
-                </div>
+                <strong>${escapeHtml(ag.name)}</strong>
                 <span class="agent-id-role">${escapeHtml(ag.role)}</span>
               </div>
             </div>
@@ -1409,9 +1427,9 @@ function renderAnalysisTopicCards(ev) {
             </div>
           </div>
 
-          <p class="agent-opinion-text">“${escapeHtml(ag.opinion)}”</p>
+          <p class="agent-opinion-text">${escapeHtml(ag.opinion)}</p>
 
-          <div class="agent-metric-box">
+          <div class="agent-metric-minimal">
             <div>
               <span class="agent-metric-label">${escapeHtml(ag.keyMetricLabel)}</span>
               <strong class="agent-metric-val">${escapeHtml(ag.keyMetricValue)}</strong>
@@ -1419,11 +1437,11 @@ function renderAnalysisTopicCards(ev) {
             <span class="agent-metric-sub">${escapeHtml(ag.secondaryMeta)}</span>
           </div>
 
-          ${subLinksHtml}
+          ${subLinksInline}
 
           <div class="agent-card-foot">
-            <span class="agent-kb-line" title="Base de conhecimento do especialista">Base: ${escapeHtml(kbText)}</span>
-            <span class="agent-open-arrow">Detalhes ›</span>
+            <span class="agent-kb-line" title="Base de conhecimento do especialista">${escapeHtml(kbText)}</span>
+            <span class="agent-open-arrow">Explorar ›</span>
           </div>
         </article>
       `;
@@ -1433,7 +1451,7 @@ function renderAnalysisTopicCards(ev) {
   return `
     <div class="pillar-section-label">
       <h2>Parecer dos 6 especialistas</h2>
-      <span>Cada categoria é auditada por um agente com base de conhecimento própria</span>
+      <span>Toque em um especialista para simular e ver a base de conhecimento</span>
     </div>
 
     <div class="agents-insights-grid">

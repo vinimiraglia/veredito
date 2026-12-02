@@ -311,32 +311,74 @@ export function evaluateAgentCouncil(ev) {
     },
   ];
 
-  const totalWeight = agents.reduce((acc, a) => acc + a.weight, 0) || 1;
-  const consensusScore = Number((agents.reduce((acc, a) => acc + a.score * a.weight, 0) / totalWeight).toFixed(1));
+  const sumWeightMor = agents.reduce((acc, a) => acc + a.weights.moradia, 0) || 1;
+  const sumWeightInv = agents.reduce((acc, a) => acc + a.weights.investimento, 0) || 1;
+  const consensusMoradia = Number((agents.reduce((acc, a) => acc + a.score * a.weights.moradia, 0) / sumWeightMor).toFixed(1));
+  const consensusInvestimento = Number((agents.reduce((acc, a) => acc + a.score * a.weights.investimento, 0) / sumWeightInv).toFixed(1));
+  const consensusScore = isInv ? consensusInvestimento : consensusMoradia;
+
   const votes = {
     aprova: agents.filter((a) => a.stance === 'aprova').length,
     negociar: agents.filter((a) => a.stance === 'negociar').length,
     alerta: agents.filter((a) => a.stance === 'alerta').length,
   };
   const dissenting = agents.filter((a) => a.stance === 'alerta').map((a) => a.name);
-  const topAgent = [...agents].sort((a, b) => b.score - a.score)[0];
-  const lowAgent = [...agents].sort((a, b) => a.score - b.score)[0];
+  const sortedDesc = [...agents].sort((a, b) => b.score - a.score);
+  const topAgent = sortedDesc[0];
+  const lowAgent = sortedDesc[sortedDesc.length - 1];
 
   const consensusLine =
     votes.alerta > 0
-      ? `${votes.aprova} aprovam · ${votes.negociar} pedem negociação · ${votes.alerta} em alerta (${dissenting.join(', ')})`
+      ? `${votes.aprova} aprovam · ${votes.negociar} sugerem negociar · ${votes.alerta} em alerta`
       : votes.negociar > 0
       ? `${votes.aprova} de 6 especialistas aprovam · ${votes.negociar} sugerem negociar`
       : `Consenso unânime: 6 de 6 especialistas aprovam este imóvel`;
 
-  const synthesisNote = `Maior nota com ${topAgent.name} (${topAgent.role}, ${topAgent.score}/10) e maior atenção de ${lowAgent.name} (${lowAgent.role}, ${lowAgent.score}/10).`;
+  // Rich human executive explanation answering "why this verdict and why this target offer?"
+  const priceReason =
+    v.diffFairPct <= -2
+      ? `O preço pedido (${formatBRL(p.preco)}) já está ${Math.abs(v.diffFairPct)}% abaixo do valor justo hedônico (${formatBRL(v.fairMid)})`
+      : v.diffFairPct <= 4
+      ? `O preço pedido (${formatBRL(p.preco)}) está alinhado ao valor justo hedônico (${formatBRL(v.fairMid)})`
+      : `O preço pedido (${formatBRL(p.preco)}) está ${v.diffFairPct}% acima do valor justo hedônico (${formatBRL(v.fairMid)})`;
+
+  const marginWhy =
+    p.est === 'lancamento' || p.est === 'em_obras'
+      ? `Mesmo assim, por ser ${p.est === 'lancamento' ? 'lançamento' : 'em obras'}, os especialistas recomendam negociar para ${formatBRL(negotiation.anchorOffer)} para absorver INCC, escritura e reforma inicial (${formatBRL(reforma.reformaTotal)}).`
+      : v.diffFairPct <= 2
+      ? `Ainda assim, sugerimos abrir proposta em ${formatBRL(negotiation.anchorOffer)} (-${negotiation.anchorDiscPct}%) para proteger seu caixa com escritura, ITBI e reforma (${formatBRL(reforma.reformaTotal)}).`
+      : `Por isso, a recomendação é ancorar a proposta em ${formatBRL(negotiation.anchorOffer)} (-${negotiation.anchorDiscPct}%) para não pagar sobrepreço frente aos comparáveis locais.`;
+
+  const executiveNarrative = `${priceReason}. O principal ponto positivo vem de ${topAgent.name} (${topAgent.role}, ${topAgent.score.toFixed(1)}/10), enquanto ${lowAgent.name} (${lowAgent.role}, ${lowAgent.score.toFixed(1)}/10) pede maior cautela. ${marginWhy}`;
+
+  const pros = [];
+  if (v.diffFairPct <= 0) pros.push(`Preço ${Math.abs(v.diffFairPct)}% abaixo da média hedônica do bairro (${formatBRL(v.fairMid)}).`);
+  if (walkScore >= 82) pros.push(`Boa localização a pé (Walk Score ${walkScore}/100) com serviços próximos.`);
+  if (rental.yieldLiqAa >= 5.0) pros.push(`Retorno de aluguel acima da média (${rental.yieldLiqAa}% líq. a.a., ~${formatBRL(rental.alugMes)}/mês).`);
+  if (pros.length < 2) pros.push(`${topAgent.name} destaca ${topAgent.role.toLowerCase()} com nota ${topAgent.score.toFixed(1)}/10 (${topAgent.keyMetricValue}).`);
+
+  const watchouts = [];
+  if (v.diffFairPct > 4) watchouts.push(`Sobrepreço de +${v.diffFairPct}% (${formatBRL(p.preco - v.fairMid)}) acima dos comparáveis.`);
+  if (incc?.active) watchouts.push(`Saldo devedor corrigido pelo INCC até a entrega (+${formatBRL(incc.extraInccCost)} estimados).`);
+  if (refPct >= 8) watchouts.push(`Reforma estimada em ${formatBRL(reforma.reformaTotal)} (${refPct}% do valor) pesa no caixa inicial.`);
+  if (rental.pesoSobreAlug >= 28) watchouts.push(`Condomínio + IPTU (${formatBRL(rental.custoFixoMes)}/mês) consomem ${rental.pesoSobreAlug}% do aluguel.`);
+  if (geoFlags.length > 0) watchouts.push(`Entorno exige atenção na visita: ${geoFlags[0].toLowerCase()}.`);
+  if (criticalDocs.length > 0) watchouts.push(`Risco jurídico crítico em PDF: ${criticalDocs[0].title || 'verificar matrícula'}.`);
+  if (watchouts.length === 0) watchouts.push(`Valide Matrícula atualizada e Ata de Condomínio antes de pagar sinal.`);
+
+  const synthesisNote = `${topAgent.name} (${topAgent.score.toFixed(1)}) lidera a avaliação; ${lowAgent.name} (${lowAgent.score.toFixed(1)}) é o principal ponto de cautela.`;
 
   return {
     consensusScore,
+    consensusMoradia,
+    consensusInvestimento,
     votes,
     dissenting,
     consensusLine,
     synthesisNote,
+    executiveNarrative,
+    pros: pros.slice(0, 3),
+    watchouts: watchouts.slice(0, 3),
     agents,
   };
 }
