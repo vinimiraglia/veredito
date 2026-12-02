@@ -388,26 +388,27 @@ export function evaluateAgentCouncil(ev) {
 
   const consensusLine =
     votes.alerta > 0
-      ? `${votes.aprova} aprovam · ${votes.negociar} sugerem negociar · ${votes.alerta} em alerta`
+      ? `${votes.aprova} aprovam · ${votes.negociar} pedem negociação · ${votes.alerta} em alerta`
       : votes.negociar > 0
       ? `${votes.aprova} de ${agents.length} especialistas aprovam · ${votes.negociar} sugerem negociar`
-      : `Consenso unânime: ${agents.length} de ${agents.length} especialistas aprovam este imóvel`;
+      : `${agents.length} de ${agents.length} especialistas aprovam`;
 
+  const estSaving = Math.max(0, p.preco - negotiation.anchorOffer);
   const priceReason =
     v.diffFairPct <= -2
-      ? `O preço pedido (${formatBRL(p.preco)}) já está ${Math.abs(v.diffFairPct)}% abaixo do valor justo hedônico (${formatBRL(v.fairMid)})`
+      ? `Está ${Math.abs(v.diffFairPct)}% abaixo da referência de ${p.bairro} (${formatBRL(v.fairMid)})`
       : v.diffFairPct <= 4
-      ? `O preço pedido (${formatBRL(p.preco)}) está alinhado ao valor justo hedônico (${formatBRL(v.fairMid)})`
-      : `O preço pedido (${formatBRL(p.preco)}) está ${v.diffFairPct}% acima do valor justo hedônico (${formatBRL(v.fairMid)})`;
+      ? `Preço colado na média real de ${p.bairro} (${formatBRL(v.fairMid)})`
+      : `Está ${v.diffFairPct}% acima da média real de ${p.bairro} (${formatBRL(v.fairMid)})`;
 
   const marginWhy =
     p.est === 'lancamento' || p.est === 'em_obras'
-      ? `Mesmo assim, por ser ${p.est === 'lancamento' ? 'lançamento' : 'em obras'}, os especialistas recomendam negociar para ${formatBRL(negotiation.anchorOffer)} para absorver INCC, escritura e reforma inicial (${formatBRL(reforma.reformaTotal)}).`
-      : v.diffFairPct <= 2
-      ? `Ainda assim, sugerimos abrir proposta em ${formatBRL(negotiation.anchorOffer)} (-${negotiation.anchorDiscPct}%) para proteger seu caixa com escritura, ITBI e reforma (${formatBRL(reforma.reformaTotal)}).`
-      : `Por isso, a recomendação é ancorar a proposta em ${formatBRL(negotiation.anchorOffer)} (-${negotiation.anchorDiscPct}%) para não pagar sobrepreço frente aos comparáveis locais.`;
+      ? `Como ainda está ${p.est === 'lancamento' ? 'na planta' : 'em obras'}, vale mirar ${formatBRL(negotiation.anchorOffer)} para compensar INCC e obra inicial (${formatBRL(reforma.reformaTotal)}).`
+      : estSaving > 0
+      ? `Há espaço para abrir em ${formatBRL(negotiation.anchorOffer)} e economizar até ${formatBRL(estSaving)} para cobrir escritura e reforma.`
+      : `Vale formalizar proposta próxima de ${formatBRL(negotiation.anchorOffer)} após validar a documentação.`;
 
-  const executiveNarrative = `${priceReason}. O principal ponto positivo vem de ${topAgent.name} (${topAgent.role}, ${topAgent.score.toFixed(1)}/10), enquanto ${lowAgent.name} (${lowAgent.role}, ${lowAgent.score.toFixed(1)}/10) pede maior cautela. ${marginWhy}`;
+  const executiveNarrative = `${priceReason}. ${marginWhy}`;
 
   const pros = [];
   if (v.diffFairPct <= 0) pros.push(`Preço ${Math.abs(v.diffFairPct)}% abaixo da média hedônica do bairro (${formatBRL(v.fairMid)}).`);

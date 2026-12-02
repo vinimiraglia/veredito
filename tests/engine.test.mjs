@@ -441,4 +441,29 @@ test('Pillars 1, 2 & 3: Interactive Map, Council Roundtable, Nina Lifestyle Pref
   assert.ok(cmpCouncil.tally[0] + cmpCouncil.tally[1] <= 7);
 });
 
+import { resolvePropertyPhoto, PROPERTY_PHOTOS } from '../frontend/js/components/propertyPhotos.js';
+
+test('V10 Startup Craft: architectural photography resolver and real SVG map street labels', () => {
+  const photoVM = resolvePropertyPhoto(CATALOG_PROPERTIES[3]);
+  const photoPin = resolvePropertyPhoto(CATALOG_PROPERTIES[0]);
+  const photoCur = resolvePropertyPhoto(CATALOG_PROPERTIES[2]);
+  assert.equal(photoVM, PROPERTY_PHOTOS.vila_mariana);
+  assert.equal(photoPin, PROPERTY_PHOTOS.pinheiros);
+  assert.equal(photoCur, PROPERTY_PHOTOS.curitiba);
+  assert.ok(photoVM.startsWith('data:image/jpeg;base64,'));
+
+  // User-uploaded cover photo overrides curated photo
+  const customProp = { ...CATALOG_PROPERTIES[0], qa: { ...CATALOG_PROPERTIES[0].qa, coverPhoto: 'data:image/png;base64,CUSTOM' } };
+  assert.equal(resolvePropertyPhoto(customProp), 'data:image/png;base64,CUSTOM');
+
+  // Real street labels rendered along SVG map avenues
+  const evVM = evaluateProperty(CATALOG_PROPERTIES[3], { goal: 'moradia' });
+  const mapHtml = renderNeighborhoodMiniMap(evVM.property, evVM.neighborhood, 'todos', {
+    amenitiesProfile: evVM.amenitiesProfile,
+  });
+  assert.ok(mapHtml.includes('textPath'));
+  assert.ok(mapHtml.includes('RUA VERGUEIRO'));
+});
+
+
 

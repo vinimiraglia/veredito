@@ -32,6 +32,11 @@
       </nav>
 
       <div class="header-right">
+        <button type="button" class="header-saved-btn" id="header-saved-btn" title="Imóveis salvos">
+          <span class="saved-heart" aria-hidden="true">♡</span>
+          <span>Salvos</span>
+          <span class="saved-count-badge" id="saved-count-badge" hidden>0</span>
+        </button>
         <button type="button" class="btn-pill btn-pill-primary" id="header-search-trigger" title="Focar busca por URL (/)" hidden>
           <span>Analisar outro link</span>
           <kbd class="kbd-chip kbd-on-green">/</kbd>
@@ -224,13 +229,68 @@
     </div>
   </div>
 
-  <!-- iOS APP STORE "HOJE" EXPANDABLE STORY SHEET MODAL (LIGHT GLASS — ZERO BLACK) -->
+  <!-- iOS APP STORE "HOJE" EXPANDABLE STORY SHEET MODAL -->
   <div class="today-sheet-backdrop" id="today-story-modal" hidden>
     <div class="today-sheet-panel" id="today-story-panel" role="dialog" aria-modal="true" aria-labelledby="today-sheet-title">
       <button type="button" class="today-sheet-close" id="close-today-story" aria-label="Fechar detalhes">✕</button>
       <div id="today-story-content"></div>
     </div>
   </div>
+
+  <!-- SAVED WISHLIST DRAWER MODAL -->
+  <div class="today-sheet-backdrop" id="saved-drawer-modal" hidden>
+    <div class="saved-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="saved-drawer-title">
+      <div class="saved-drawer-head">
+        <div>
+          <h3 id="saved-drawer-title">Imóveis salvos</h3>
+          <p>Sua lista de favoritos pronta para comparar com os 7 especialistas.</p>
+        </div>
+        <button type="button" class="today-sheet-close" id="close-saved-drawer" aria-label="Fechar salvos" style="position:static;">✕</button>
+      </div>
+      <div class="saved-drawer-body" id="saved-drawer-list"></div>
+      <div class="saved-drawer-foot" id="saved-drawer-foot" hidden>
+        <button type="button" class="btn-pill btn-pill-primary" id="btn-compare-saved" style="width:100%;">
+          Comparar salvos com os 7 especialistas →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHOREOGRAPHED LIVE ANALYSIS TRANSITION OVERLAY -->
+  <div class="analysis-stage-overlay" id="analysis-stage-overlay" hidden aria-live="polite">
+    <div class="analysis-stage-card">
+      <div class="analysis-stage-mascot" id="analysis-stage-mascot"></div>
+      <strong class="analysis-stage-title" id="analysis-stage-title">Auditando imóvel…</strong>
+      <p class="analysis-stage-step" id="analysis-stage-step">Val cruzando escrituras ITBI e comparáveis da rua…</p>
+      <div class="analysis-stage-bar"><div class="analysis-stage-fill" id="analysis-stage-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- INSTITUTIONAL STARTUP FOOTER -->
+  <footer class="veredito-footer" id="site-footer">
+    <div class="veredito-footer-inner">
+      <div class="footer-brand-col">
+        <div class="footer-wordmark">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <strong>Veredito</strong>
+        </div>
+        <p>Inteligência independente para compra de imóveis no Brasil. Sem comissão de corretagem, sem viés de venda.</p>
+      </div>
+      <div class="footer-meta-cols">
+        <div>
+          <span>Fontes auditadas</span>
+          <p>FipeZAP · Escrituras ITBI · Banco Central (SGS) · Censo IBGE 2022 · OpenStreetMap</p>
+        </div>
+        <div>
+          <span>Cobertura</span>
+          <p>144 bairros granulares · 31 polos regionais · 7 especialistas 3D</p>
+        </div>
+      </div>
+    </div>
+    <div class="veredito-footer-bottom">
+      <span>© 2026 Veredito · Análise técnica estimativa para apoio à decisão. Valide sempre matrícula e certidões em cartório.</span>
+    </div>
+  </footer>
 
   <div class="toast" id="app-toast" role="status" aria-live="polite" hidden></div>
 

@@ -198,6 +198,14 @@ export function renderNeighborhoodMiniMap(
 
   const activeMeta = activePoi ? (CAT_META[activePoi.cat] || CAT_META.comercio) : null;
 
+  const rawEnd = String(prop?.end || '').split(/[·,–-]/)[0].trim();
+  const primaryStreet = rawEnd && rawEnd.length >= 4 && !/busca por cep/i.test(rawEnd)
+    ? (rawEnd.length > 26 ? `${rawEnd.slice(0, 25)}…` : rawEnd)
+    : `Av. Principal · ${neighborhood?.name || prop?.bairro || 'Centro'}`;
+  const secondaryStreet = neighborhood?.st
+    ? `Eixo ${String(neighborhood.st).replace(/^(Metrô|Estação|Parque)\s+/i, '').slice(0, 22)}`
+    : `R. Lateral · ${neighborhood?.name || 'Bairro'}`;
+
   return `
     <div class="minimap-shell imap-airbnb" data-minimap-root data-map-zoom="${clampedZoom}">
       <div class="minimap-toolbar">
@@ -223,6 +231,8 @@ export function renderNeighborhoodMiniMap(
             <pattern id="imapBlocks" width="44" height="36" patternUnits="userSpaceOnUse">
               <rect x="4" y="4" width="36" height="28" rx="4" fill="#f3f3f2" />
             </pattern>
+            <path id="imapPrimaryRoad" d="M -40 ${H - 42} Q ${cx - 48} ${cy + 14}, ${W + 40} 36" />
+            <path id="imapSecondaryRoad" d="M 54 -30 Q ${cx + 22} ${cy - 8}, ${W - 32} ${H + 30}" />
           </defs>
 
           <g data-map-viewport transform="translate(${cx} ${cy}) scale(${clampedZoom}) translate(${-cx} ${-cy})">
@@ -234,11 +244,17 @@ export function renderNeighborhoodMiniMap(
             <rect x="${cx - 165}" y="${cy + 34}" width="66" height="44" rx="10" fill="#e6f4ea" stroke="#cce8d3" stroke-width="1" />
             <rect x="${cx + 98}" y="${cy - 96}" width="54" height="34" rx="8" fill="#e6f4ea" stroke="#cce8d3" stroke-width="1" />
 
-            <!-- Arterial avenues (pure white roads with subtle border) -->
-            <path d="M -40 ${H - 42} Q ${cx - 48} ${cy + 14}, ${W + 40} 36" fill="none" stroke="#e2e2e0" stroke-width="9" stroke-linecap="round" />
-            <path d="M -40 ${H - 42} Q ${cx - 48} ${cy + 14}, ${W + 40} 36" fill="none" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round" />
-            <path d="M 54 -30 Q ${cx + 22} ${cy - 8}, ${W - 32} ${H + 30}" fill="none" stroke="#e2e2e0" stroke-width="7.5" stroke-linecap="round" />
-            <path d="M 54 -30 Q ${cx + 22} ${cy - 8}, ${W - 32} ${H + 30}" fill="none" stroke="#ffffff" stroke-width="5.2" stroke-linecap="round" />
+            <!-- Arterial avenues (pure white roads with real Carto street labels) -->
+            <use href="#imapPrimaryRoad" fill="none" stroke="#e2e2e0" stroke-width="9.5" stroke-linecap="round" />
+            <use href="#imapPrimaryRoad" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" />
+            <use href="#imapSecondaryRoad" fill="none" stroke="#e2e2e0" stroke-width="8" stroke-linecap="round" />
+            <use href="#imapSecondaryRoad" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" />
+            <text font-size="8" font-weight="600" fill="#888888" letter-spacing="0.04em">
+              <textPath href="#imapPrimaryRoad" startOffset="14%">${esc(primaryStreet.toUpperCase())}</textPath>
+            </text>
+            <text font-size="7.5" font-weight="600" fill="#999999" letter-spacing="0.04em">
+              <textPath href="#imapSecondaryRoad" startOffset="70%">${esc(secondaryStreet.toUpperCase())}</textPath>
+            </text>
 
             ${floodSvg}
 

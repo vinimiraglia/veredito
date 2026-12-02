@@ -46,9 +46,11 @@ import {
 } from './components/charts.js';
 import { renderNeighborhoodMiniMap } from './components/minimap.js';
 import { renderStreetHeatmapWidget } from './components/heatmap.js';
+import { resolvePropertyPhoto } from './components/propertyPhotos.js';
 
 const STORAGE_KEYS = {
   history: 'veredito_history_v1',
+  favorites: 'veredito_favorites_v1',
   edits: 'veredito_edits_v1',
   checklist: 'veredito_checklist_v1',
   notes: 'veredito_notes_v1',
@@ -95,6 +97,7 @@ const state = {
   offerDiscountPct: null,
   compareList: [],
   history: [],
+  favorites: [],
   agentChats: {},
   roundtableByProp: {},
   sheetSpeakTimer: null,
@@ -179,6 +182,7 @@ function showToast(message) {
 
 function init() {
   state.history = loadJSON(STORAGE_KEYS.history, []);
+  state.favorites = loadJSON(STORAGE_KEYS.favorites, []);
   const savedBudget = loadJSON(STORAGE_KEYS.budget, null);
   if (savedBudget) state.buyerBudget = { ...state.buyerBudget, ...savedBudget };
   const savedLifestyle = loadJSON(STORAGE_KEYS.lifestyle, null);
@@ -194,6 +198,7 @@ function init() {
   document.body.classList.toggle('is-home', state.view === 'home');
 
   bindGlobalEvents();
+  syncSavedBadge();
   renderHomeDotsCrew();
   renderFeaturedHomeCards();
   renderCatalogFilters();
@@ -209,7 +214,7 @@ function init() {
     if (decoded) {
       state.goal = decoded.goal;
       syncGoalButtons();
-      openProperty(decoded.property, { offerDisc: decoded.offerDisc, skipHistory: true });
+      openProperty(decoded.property, { offerDisc: decoded.offerDisc, skipHistory: true, instant: true });
     }
   }
 }
@@ -457,21 +462,199 @@ function bindGlobalEvents() {
   });
   document.getElementById('edit-cep')?.addEventListener('input', handleInlineCepChange);
 
-  document.getElementById('btn-share-link')?.addEventListener('click', () => {
-    if (!state.currentProperty) return;
-    const encoded = encodeShareState(state.currentProperty, state.goal, state.offerDiscountPct);
-    const isHttp = /^https?:$/i.test(window.location.protocol);
-    const shareUrl = isHttp
-      ? `${window.location.origin}/s/${encoded}`
-      : `${window.location.origin}${window.location.pathname}#veredito=${encoded}`;
-    if (!isHttp) history.replaceState(null, '', `#veredito=${encoded}`);
-    navigator.clipboard?.writeText(shareUrl).then(
-      () => showToast(isHttp ? 'Link com preview WhatsApp copiado!' : 'Link da análise copiado!'),
-      () => showToast('Link atualizado na barra do navegador.')
-    );
+  document.getElementById('btn-share-link')?.addEventListener('click', shareCurrentAnalysis);
+  document.getElementById('btn-print-dossier')?.addEventListener('click', downloadExecutiveDossierPdf);
+
+  // Saved Wishlist Drawer (Airbnb-style Salvos)
+  document.getElementById('header-saved-btn')?.addEventListener('click', openSavedDrawer);
+  document.getElementById('close-saved-drawer')?.addEventListener('click', closeSavedDrawer);
+  document.getElementById('saved-drawer-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'saved-drawer-modal') closeSavedDrawer();
+  });
+  document.getElementById('btn-compare-saved')?.addEventListener('click', () => {
+    if (!state.favorites.length) return;
+    state.compareList = state.favorites.slice(0, 3);
+    updateCompareBadge();
+    closeSavedDrawer();
+    openProperty(state.compareList[0], { instant: true, tab: 'comparar' });
+    showToast(`Comparando ${state.compareList.length} imóveis salvos com os 7 especialistas.`);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const savedModal = document.getElementById('saved-drawer-modal');
+      if (savedModal && !savedModal.hidden) closeSavedDrawer();
+    }
+  });
+}
+
+function shareCurrentAnalysis() {
+  if (!state.currentProperty) return;
+  const encoded = encodeShareState(state.currentProperty, state.goal, state.offerDiscountPct);
+  const isHttp = /^https?:$/i.test(window.location.protocol);
+  const shareUrl = isHttp
+    ? `${window.location.origin}/s/${encoded}`
+    : `${window.location.origin}${window.location.pathname}#veredito=${encoded}`;
+  if (!isHttp) history.replaceState(null, '', `#veredito=${encoded}`);
+  navigator.clipboard?.writeText(shareUrl).then(
+    () => showToast(isHttp ? 'Link com preview WhatsApp copiado!' : 'Link da análise copiado!'),
+    () => showToast('Link atualizado na barra do navegador.')
+  );
+}
+
+function isFavorited(prop) {
+  if (!prop) return false;
+  const key = propertyStorageKey(prop);
+  return state.favorites.some((f) => propertyStorageKey(f) === key);
+}
+
+function syncSavedBadge() {
+  const btn = document.getElementById('header-saved-btn');
+  const badge = document.getElementById('saved-count-badge');
+  const heart = btn?.querySelector('.saved-heart');
+  const count = state.favorites.length;
+  if (btn) btn.classList.toggle('has-items', count > 0);
+  if (heart) heart.textContent = count > 0 ? '♥' : '♡';
+  if (badge) {
+    badge.textContent = String(count);
+    badge.hidden = count === 0;
+  }
+}
+
+function toggleFavorite(prop) {
+  if (!prop) return false;
+  const key = propertyStorageKey(prop);
+  const exists = state.favorites.some((f) => propertyStorageKey(f) === key);
+  if (exists) {
+    state.favorites = state.favorites.filter((f) => propertyStorageKey(f) !== key);
+    showToast('Removido dos seus imóveis salvos.');
+  } else {
+    state.favorites = [structuredClone(prop), ...state.favorites].slice(0, 12);
+    showToast('Imóvel salvo na sua lista!');
+  }
+  saveJSON(STORAGE_KEYS.favorites, state.favorites);
+  syncSavedBadge();
+  if (state.view === 'home') renderFeaturedHomeCards();
+  else if (state.view === 'result') {
+    const btn = document.getElementById('btn-toggle-favorite');
+    if (btn && state.currentProperty && propertyStorageKey(state.currentProperty) === key) {
+      const savedNow = !exists;
+      btn.classList.toggle('is-saved', savedNow);
+      btn.innerHTML = savedNow ? '♥ Salvo' : '♡ Salvar';
+    }
+  }
+  const savedModal = document.getElementById('saved-drawer-modal');
+  if (savedModal && !savedModal.hidden) renderSavedDrawer();
+  return !exists;
+}
+
+function openSavedDrawer() {
+  const modal = document.getElementById('saved-drawer-modal');
+  if (!modal) return;
+  renderSavedDrawer();
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeSavedDrawer() {
+  const modal = document.getElementById('saved-drawer-modal');
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.style.overflow = '';
+}
+
+function renderSavedDrawer() {
+  const listEl = document.getElementById('saved-drawer-list');
+  const footEl = document.getElementById('saved-drawer-foot');
+  if (!listEl) return;
+
+  if (!state.favorites.length) {
+    listEl.innerHTML = `
+      <div style="text-align:center;padding:28px 12px;color:#6a6a6a;">
+        <div style="font-size:28px;margin-bottom:8px;color:#111111;">♡</div>
+        <strong style="display:block;font-size:15px;color:#111111;margin-bottom:4px;">Nenhum imóvel salvo ainda</strong>
+        <span style="font-size:13.5px;line-height:1.45;">Toque no coração em qualquer anúncio para montar sua lista e comparar com os 7 especialistas.</span>
+      </div>
+    `;
+    if (footEl) footEl.hidden = true;
+    return;
+  }
+
+  listEl.innerHTML = state.favorites
+    .map((prop, idx) => {
+      const ev = evaluateProperty(prop, { goal: state.goal });
+      const council = evaluateAgentCouncil(ev);
+      const photoUrl = resolvePropertyPhoto(prop);
+      return `
+        <div class="saved-item-card" data-open-saved-idx="${idx}" role="button" tabindex="0">
+          <img class="saved-item-thumb" src="${photoUrl}" alt="${escapeHtml(prop.nome)}" />
+          <div class="saved-item-info">
+            <strong>${escapeHtml(cleanPlaceText(prop.nome))}</strong>
+            <span>${escapeHtml(cleanPlaceText(prop.bairro))} · ${prop.m2Min}m² · ${formatBRL(prop.preco)} · ★ ${council.consensusScore.toFixed(1)}</span>
+          </div>
+          <button type="button" class="saved-item-remove" data-remove-saved-idx="${idx}" aria-label="Remover dos salvos" title="Remover">✕</button>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (footEl) footEl.hidden = state.favorites.length < 1;
+
+  listEl.querySelectorAll('[data-open-saved-idx]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-remove-saved-idx]')) return;
+      const prop = state.favorites[Number(card.getAttribute('data-open-saved-idx'))];
+      if (!prop) return;
+      closeSavedDrawer();
+      openProperty(prop, { instant: true });
+    });
   });
 
-  document.getElementById('btn-print-dossier')?.addEventListener('click', downloadExecutiveDossierPdf);
+  listEl.querySelectorAll('[data-remove-saved-idx]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const prop = state.favorites[Number(btn.getAttribute('data-remove-saved-idx'))];
+      if (prop) toggleFavorite(prop);
+    });
+  });
+}
+
+let analysisChoreoRunId = 0;
+function runAnalysisChoreography(prop) {
+  const overlay = document.getElementById('analysis-stage-overlay');
+  const mascotSlot = document.getElementById('analysis-stage-mascot');
+  const titleEl = document.getElementById('analysis-stage-title');
+  const stepEl = document.getElementById('analysis-stage-step');
+  const fillEl = document.getElementById('analysis-stage-fill');
+  if (!overlay || !mascotSlot || !stepEl || !fillEl) return;
+
+  const runId = ++analysisChoreoRunId;
+  const bairro = cleanPlaceText(prop?.bairro || prop?.cidade || 'região');
+  if (titleEl) titleEl.textContent = `Auditando ${cleanPlaceText(prop?.nome || 'imóvel')}…`;
+
+  const stages = [
+    { mascot: 'val', pct: 30, text: `Val cruzando escrituras ITBI e preço/m² em ${bairro}…` },
+    { mascot: 'nina', pct: 68, text: `Nina mapeando academias, metrô, parques e serviços no entorno…` },
+    { mascot: 'caco', pct: 100, text: `Caco e os 7 especialistas fechando caixa, CET e proposta alvo…` },
+  ];
+
+  const applyStage = (st) => {
+    if (runId !== analysisChoreoRunId) return;
+    mascotSlot.innerHTML = renderDotMascot(st.mascot, { size: 84, wobnimoState: 'working' });
+    stepEl.textContent = st.text;
+    fillEl.style.width = `${st.pct}%`;
+  };
+
+  overlay.hidden = false;
+  fillEl.style.width = '10%';
+  applyStage(stages[0]);
+
+  setTimeout(() => applyStage(stages[1]), 260);
+  setTimeout(() => applyStage(stages[2]), 540);
+  setTimeout(() => {
+    if (runId !== analysisChoreoRunId) return;
+    overlay.hidden = true;
+    fillEl.style.width = '0%';
+  }, 840);
 }
 
 async function downloadExecutiveDossierPdf() {
@@ -596,50 +779,80 @@ function renderFeaturedHomeCards() {
   grid.innerHTML = featuredList
     .map((prop, i) => {
       const ev = evaluateProperty(prop, { goal: state.goal });
-      const chipCls =
+      const council = evaluateAgentCouncil(ev);
+      const badgeCls =
         ev.verdict.tier === 'priority'
-          ? 'pill-tag-green'
+          ? 'is-priority'
           : ev.verdict.tier === 'negotiate'
-          ? 'pill-tag-warn'
-          : 'pill-tag-red';
+          ? 'is-negotiate'
+          : '';
       const chipLabel =
         ev.verdict.tier === 'priority'
           ? 'Oportunidade'
           : ev.verdict.tier === 'negotiate'
           ? 'Negociar'
           : 'Atenção';
-      const source = prop.qa?.source || prop.const || 'Anúncio';
       const vagasTxt = prop.vagas === 0 ? 'Sem vaga' : `${prop.vagas} vaga${prop.vagas === 1 ? '' : 's'}`;
-      const shortTitle = `${prop.bairro} · ${prop.pad.split('·').pop()?.trim() || prop.nome}`;
+      const shortTitle = `${prop.bairro}, ${prop.cidade}`;
+      const subTitle = `${prop.pad.split('·').pop()?.trim() || prop.nome} · ${prop.m2Min}m² · ${vagasTxt}`;
+      const photoUrl = resolvePropertyPhoto(prop);
+      const saved = isFavorited(prop);
 
       return `
-        <button type="button" class="featured-prop-card" data-featured-idx="${i}">
-          <div class="featured-prop-top">
-            <span class="featured-prop-source">${escapeHtml(source)} · ${escapeHtml(prop.cidade)}</span>
-            <span class="${chipCls}" style="white-space:nowrap;flex-shrink:0;">${chipLabel}</span>
+        <div role="button" tabindex="0" class="featured-prop-card" data-featured-idx="${i}">
+          <div class="featured-photo-wrap">
+            <img class="featured-photo-img" src="${photoUrl}" alt="${escapeHtml(prop.nome)}" loading="eager" />
+            <span class="featured-photo-badge ${badgeCls}">${chipLabel}</span>
+            <button
+              type="button"
+              class="featured-heart-btn ${saved ? 'is-saved' : ''}"
+              data-featured-heart="${i}"
+              aria-label="${saved ? 'Remover dos salvos' : 'Salvar imóvel'}"
+              title="${saved ? 'Remover dos salvos' : 'Salvar imóvel'}"
+            >${saved ? '♥' : '♡'}</button>
           </div>
 
-          <div class="featured-prop-body">
-            <h3 class="featured-prop-title">${escapeHtml(shortTitle)}</h3>
-            <p class="featured-prop-specs">${prop.m2Min}m² · ${vagasTxt} · ${escapeHtml(prop.ent)}</p>
-          </div>
-
-          <div class="featured-prop-foot">
-            <div class="featured-prop-price">
-              <strong>${formatBRL(prop.preco)}</strong>
-              <span>${formatBRL(prop.pm2)}/m²</span>
+          <div class="featured-card-content">
+            <div class="featured-title-row">
+              <h3 class="featured-prop-title">${escapeHtml(shortTitle)}</h3>
+              <span class="featured-score-star">★ ${council.consensusScore.toFixed(1)}</span>
             </div>
-            <span class="featured-prop-cta">Analisar ›</span>
+            <p class="featured-prop-specs">${escapeHtml(subTitle)}</p>
+            <div class="featured-prop-foot">
+              <div class="featured-prop-price">
+                <strong>${formatBRL(prop.preco)}</strong>
+                <span>${formatBRL(prop.pm2)}/m²</span>
+              </div>
+              <span class="featured-prop-cta">Analisar ›</span>
+            </div>
           </div>
-        </button>
+        </div>
       `;
     })
     .join('');
 
-  grid.querySelectorAll('[data-featured-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const prop = featuredList[Number(btn.getAttribute('data-featured-idx'))];
+  grid.querySelectorAll('[data-featured-heart]').forEach((heartBtn) => {
+    heartBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const prop = featuredList[Number(heartBtn.getAttribute('data-featured-heart'))];
+      if (prop) toggleFavorite(prop);
+    });
+  });
+
+  grid.querySelectorAll('[data-featured-idx]').forEach((card) => {
+    const activate = () => {
+      const prop = featuredList[Number(card.getAttribute('data-featured-idx'))];
       if (prop) openProperty(prop);
+    };
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-featured-heart]')) return;
+      activate();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        activate();
+      }
     });
   });
 }
@@ -995,7 +1208,7 @@ function handlePastePhotoUpload(e) {
         const avgLum = Math.round(lumSum / (48 * 48));
         const lightLabel = avgLum >= 145 ? 'Boa iluminação natural' : avgLum >= 105 ? 'Iluminação moderada' : 'Ambiente pouco iluminado';
         const note = `Foto "${file.name.slice(0, 18)}": ${lightLabel}`;
-        state.pastePhotos.push({ name: file.name, avgLum, note });
+        state.pastePhotos.push({ name: file.name, avgLum, note, dataUrl: reader.result });
         const chip = document.createElement('div');
         chip.className = 'photo-thumb-chip';
         chip.innerHTML = `<img src="${reader.result}" alt="" /><span>${escapeHtml(lightLabel)}</span>`;
@@ -1024,6 +1237,9 @@ function applyPasteExtraction() {
     photoCount: state.pastePhotos.length,
     notes: state.pastePhotos.map((p) => p.note).filter(Boolean),
   });
+  if (state.pastePhotos[0]?.dataUrl) {
+    property.qa = { ...(property.qa || {}), coverPhoto: state.pastePhotos[0].dataUrl };
+  }
 
   closePasteModal();
   if (ta) ta.value = '';
@@ -1128,6 +1344,7 @@ function applySavedEdits(prop) {
 }
 
 function openProperty(prop, opts = {}) {
+  const wasHome = state.view === 'home';
   const enriched = prop._dataOrigin === 'text_extracted' ? structuredClone(prop) : applySavedEdits(structuredClone(prop));
   const localHistory = recordLocalPriceSnapshot(enriched);
   const serverHistory = enriched.qa?.priceHistory;
@@ -1139,7 +1356,7 @@ function openProperty(prop, opts = {}) {
   if (!opts.preserveReformaIds) state.finOptions.activeReformaIds = null;
   state.finOptions.fgtsBienal = null;
   state.finOptions.aporteAnual = null;
-  state.activeTab = 'resumo';
+  state.activeTab = opts.tab || 'resumo';
   state.minimapFilter = 'todos';
   state.minimapZoom = 1;
   state.minimapSelectedIdx = 0;
@@ -1166,6 +1383,10 @@ function openProperty(prop, opts = {}) {
 
   document.getElementById('inline-edit-drawer').hidden = true;
   document.getElementById('quick-url-drawer').hidden = true;
+
+  if (wasHome && !opts.instant && !opts.skipHistory) {
+    runAnalysisChoreography(enriched);
+  }
 
   switchView('result');
   syncResultTabs();
@@ -1237,14 +1458,50 @@ function renderResultBody() {
   const ev = state.currentEval;
   if (!container || !ev) return;
 
-  const heroHtml = renderVerdictHeroCard(ev);
-  let tabHtml = '';
-  if (state.activeTab === 'resumo') tabHtml = renderAnalysisTopicCards(ev);
-  else if (state.activeTab === 'proposta') tabHtml = renderTabProposta(ev);
-  else if (state.activeTab === 'comparar') tabHtml = renderTabComparar();
-  else if (state.activeTab === 'visita') tabHtml = renderTabVisita(ev);
+  const topBarHtml = renderListingTopBar(ev);
 
-  container.innerHTML = heroHtml + tabHtml;
+  if (state.activeTab === 'resumo') {
+    const p = ev.property;
+    const council = evaluateAgentCouncil(ev);
+    const lowConf = ev.confidence.pct < 80;
+    const photoUrl = resolvePropertyPhoto(p);
+
+    const coverHtml = `
+      <div class="listing-hero-photo">
+        <img src="${photoUrl}" alt="${escapeHtml(cleanPlaceText(p.nome))}" />
+        <div class="listing-photo-overlay-pills">
+          <span class="photo-glass-pill ${lowConf ? 'is-low' : ''}">
+            ${lowConf ? `Precisão parcial · ${ev.confidence.pct}%` : `✓ Auditoria ${ev.confidence.pct}% (${ev.confidence.realCount}/6 dados reais)`}
+          </span>
+          <span class="photo-glass-pill">
+            ★ ${council.consensusScore.toFixed(1)}/10 · ${escapeHtml(council.consensusLine)}
+          </span>
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = `
+      ${topBarHtml}
+      ${coverHtml}
+      <div class="result-editorial-layout">
+        <div class="result-main-col">
+          ${renderEditorialVerdict(ev, council)}
+          ${renderRoundtableCard(ev)}
+          ${renderAnalysisTopicCards(ev, council)}
+        </div>
+        <aside class="sticky-offer-rail" aria-label="Resumo financeiro e proposta">
+          ${renderStickyOfferCard(ev, council)}
+        </aside>
+      </div>
+    `;
+  } else {
+    let tabHtml = '';
+    if (state.activeTab === 'proposta') tabHtml = renderTabProposta(ev);
+    else if (state.activeTab === 'comparar') tabHtml = renderTabComparar();
+    else if (state.activeTab === 'visita') tabHtml = renderTabVisita(ev);
+    container.innerHTML = topBarHtml + tabHtml;
+  }
+
   if (state.activeStoryId && state.activeTab === 'resumo') {
     renderActiveStorySheet(ev, { preserveScroll: true });
   }
@@ -1316,12 +1573,32 @@ function formatLocationLine(p) {
   return [loc, `${p.m2Min}m²`, vagas, cleanPlaceText(p.ent)].filter(Boolean).join(' · ');
 }
 
-function renderVerdictHeroCard(ev) {
+function renderListingTopBar(ev) {
+  const p = ev.property;
+  const cleanPropName = cleanPlaceText(p.nome);
+  const saved = isFavorited(p);
+  return `
+    <header class="listing-top-bar">
+      <div>
+        <p class="listing-breadcrumb">
+          ${escapeHtml(formatLocationLine(p))}${p.url ? ` · <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" style="color:#111111;font-weight:600;">Ver anúncio ↗</a>` : ''}
+        </p>
+        <h1 class="listing-main-title">${escapeHtml(cleanPropName)}</h1>
+      </div>
+      <div class="listing-top-actions">
+        <button type="button" class="listing-action-btn" id="btn-share-from-header">Compartilhar</button>
+        <button type="button" class="listing-action-btn ${saved ? 'is-saved' : ''}" id="btn-toggle-favorite">
+          ${saved ? '♥ Salvo' : '♡ Salvar'}
+        </button>
+      </div>
+    </header>
+  `;
+}
+
+function renderEditorialVerdict(ev, councilArg) {
   const p = ev.property;
   const lowConf = ev.confidence.pct < 80;
-  const diffSign = ev.valuation.diffFairPct > 0 ? '+' : '';
-  const council = evaluateAgentCouncil(ev);
-  const cleanPropName = cleanPlaceText(p.nome);
+  const council = councilArg || evaluateAgentCouncil(ev);
   const stressList = Array.isArray(ev.stressTest) ? ev.stressTest : [];
   const typLiq = ev.typologyLiquidity || null;
 
@@ -1377,83 +1654,260 @@ function renderVerdictHeroCard(ev) {
     : '';
 
   return `
-    <article class="openai-verdict-card">
-      <div class="openai-verdict-body">
-        <div class="verdict-calm-meta">
-          <span>${escapeHtml(formatLocationLine(p))}</span>
-          <span class="verdict-calm-trust ${lowConf ? 'is-low' : ''}">
-            ${lowConf ? `Confiança ${ev.confidence.pct}%` : `✓ Confiança ${ev.confidence.pct}% (${ev.confidence.realCount}/6 reais)`}
-          </span>
-        </div>
-
-        <div class="openai-verdict-head">
-          <p class="verdict-calm-prop">
-            ${escapeHtml(cleanPropName)}${p.url ? ` · <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" style="font-size:13px;">Ver anúncio ↗</a>` : ''}
-          </p>
-          <h1 class="verdict-calm-headline">${escapeHtml(ev.verdict.headline)}</h1>
-          <p class="verdict-votes-sub">${escapeHtml(council.consensusLine)}</p>
-        </div>
-
-        <div class="verdict-explain-block">
-          <p class="verdict-narrative">${escapeHtml(council.executiveNarrative)}</p>
-
-          <div class="verdict-takeaways">
-            <div class="verdict-takeaway-col">
-              <span class="takeaway-label is-pro">A favor</span>
-              <ul>
-                ${council.pros.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-              </ul>
-            </div>
-            <div class="verdict-takeaway-col">
-              <span class="takeaway-label is-warn">Pontos de atenção</span>
-              <ul>
-                ${council.watchouts.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        ${lowConfBanner}
-
-        <div class="verdict-numbers-rail">
-          <div class="verdict-num-item">
-            <span>Consenso (${ev.goal === 'investimento' ? 'Investimento' : 'Moradia'})</span>
-            <strong>${council.consensusScore.toFixed(1)}<span style="font-size:15px;font-weight:500;color:var(--muted-fg);"> / 10</span></strong>
-            <small>Moradia ${council.consensusMoradia.toFixed(1)} · Invest. ${council.consensusInvestimento.toFixed(1)}</small>
-          </div>
-          <div class="verdict-num-item">
-            <span>Preço pedido</span>
-            <strong>${formatBRL(p.preco)}</strong>
-            <small>${formatBRL(p.pm2)}/m² (${diffSign}${ev.valuation.diffFairPct}% vs justo)</small>
-          </div>
-          <div class="verdict-num-item">
-            <span>Alvo recomendado</span>
-            <strong class="text-primary">${formatBRL(ev.negotiation.anchorOffer)}</strong>
-            <small>Justo hedônico: ${formatBRL(ev.valuation.fairMid)}</small>
-          </div>
-        </div>
-
-        ${stressHtml}
+    <section class="editorial-verdict-section" aria-label="Resumo executivo do imóvel">
+      <div class="editorial-verdict-kicker">
+        <span class="openai-step-dot openai-step-${ev.verdict.tier}" aria-hidden="true"></span>
+        <span>Análise independente · ${ev.goal === 'investimento' ? 'Foco Investimento' : 'Foco Moradia'}</span>
       </div>
 
-      <div class="openai-verdict-dock">
-        <div class="today-card-dock-left">
-          <span class="openai-step-dot openai-step-${ev.verdict.tier}" aria-hidden="true"></span>
-          <div class="today-dock-copy">
-            <strong>Próximo passo</strong>
-            <p>${escapeHtml(ev.verdict.action)}</p>
-          </div>
+      <h2 class="editorial-verdict-headline">${escapeHtml(ev.verdict.headline)}</h2>
+      <p class="editorial-verdict-copy">${escapeHtml(council.executiveNarrative)}</p>
+
+      <div class="editorial-pros-cons">
+        <div class="editorial-pc-col">
+          <h4 class="is-pro">A favor</h4>
+          <ul>
+            ${council.pros.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+          </ul>
         </div>
-        <button type="button" class="btn-pill btn-pill-primary" id="hero-go-proposta">
-          Simular proposta →
-        </button>
+        <div class="editorial-pc-col">
+          <h4 class="is-warn">Pontos de atenção</h4>
+          <ul>
+            ${council.watchouts.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}
+          </ul>
+        </div>
       </div>
-    </article>
+
+      ${lowConfBanner}
+      ${stressHtml}
+    </section>
   `;
 }
 
-function renderAnalysisTopicCards(ev) {
-  const council = evaluateAgentCouncil(ev);
+function renderStickyOfferCard(ev, councilArg) {
+  const p = ev.property;
+  const council = councilArg || evaluateAgentCouncil(ev);
+  const diffSign = ev.valuation.diffFairPct > 0 ? '+' : '';
+  const savings = Math.max(0, Math.round(p.preco - ev.negotiation.anchorOffer));
+  const parcCet = ev.cetFinancing?.parcSacCet ?? ev.financing.parcAtiva;
+  const cetAa = ev.cetFinancing?.cetAa ?? Number((ev.financing.jurosAa + 1.05).toFixed(2));
+  const monthsSell = ev.typologyLiquidity?.monthsToSell ?? 4.5;
+
+  return `
+    <div class="sticky-offer-card">
+      <div class="sticky-price-head">
+        <div class="sticky-price-main">
+          <strong>${formatBRL(p.preco)}</strong>
+          <span>${formatBRL(p.pm2)}/m² (${diffSign}${ev.valuation.diffFairPct}% vs justo)</span>
+        </div>
+        <span class="sticky-score-badge" title="Consenso dos 7 especialistas">★ ${council.consensusScore.toFixed(1)}</span>
+      </div>
+
+      <div class="sticky-target-box">
+        <span>Alvo recomendado na negociação</span>
+        <strong>${formatBRL(ev.negotiation.anchorOffer)}</strong>
+        <small>${savings > 0 ? `Economize até ${formatBRL(savings)} (-${ev.negotiation.anchorDiscPct}%)` : `Justo hedônico: ${formatBRL(ev.valuation.fairMid)}`}</small>
+      </div>
+
+      <div class="sticky-facts-list">
+        <div class="sticky-fact-row">
+          <span>Caixa total na escritura</span>
+          <strong>${formatBRL(ev.cash.totalCaixaHoje)}</strong>
+        </div>
+        <div class="sticky-fact-row">
+          <span>1ª parcela SAC (CET ${cetAa}%)</span>
+          <strong>${formatBRL(parcCet)}/mês</strong>
+        </div>
+        <div class="sticky-fact-row">
+          <span>Liquidez estimada</span>
+          <strong>~${monthsSell} meses</strong>
+        </div>
+      </div>
+
+      <div class="sticky-actions">
+        <button type="button" class="btn-pill btn-pill-primary" id="sticky-go-proposta" style="width:100%;">
+          Montar proposta →
+        </button>
+        <button type="button" class="sticky-btn-outline" id="sticky-download-pdf">
+          Baixar Dossiê PDF
+        </button>
+      </div>
+
+      <p class="sticky-footnote">
+        ${escapeHtml(ev.verdict.action)}
+      </p>
+    </div>
+  `;
+}
+
+function formatShortBRL(val) {
+  const n = Number(val) || 0;
+  if (n >= 1000000) return `R$ ${(n / 1000000).toFixed(2).replace('.', ',')}M`;
+  if (n >= 1000) return `R$ ${Math.round(n / 1000)}k`;
+  return formatBRL(n);
+}
+
+function renderAgentMicroVisual(ag, ev) {
+  const p = ev.property;
+
+  if (ag.id === 'val') {
+    const p25 = ev.valuation.fairP25 || p.preco * 0.9;
+    const mid = ev.valuation.fairMid || p.preco;
+    const p75 = ev.valuation.fairP75 || p.preco * 1.1;
+    const minVal = Math.min(p25 * 0.88, p.preco * 0.94);
+    const maxVal = Math.max(p75 * 1.12, p.preco * 1.06);
+    const span = Math.max(1, maxVal - minVal);
+    const dotPct = Math.max(4, Math.min(96, Math.round(((p.preco - minVal) / span) * 100)));
+    const fairL = Math.max(6, Math.min(72, Math.round(((p25 - minVal) / span) * 100)));
+    const fairR = Math.max(6, Math.min(72, Math.round(((maxVal - p75) / span) * 100)));
+    return `
+      <div class="agent-microviz" aria-label="Faixa de preço justo">
+        <div class="mv-range-track">
+          <div class="mv-range-fair" style="left:${fairL}%;right:${fairR}%;"></div>
+          <div class="mv-range-dot" style="left:${dotPct}%;" title="Preço pedido: ${formatBRL(p.preco)}"></div>
+        </div>
+        <div class="mv-range-labels">
+          <span>P25 ${formatShortBRL(p25)}</span>
+          <strong>Justo ${formatShortBRL(mid)}</strong>
+          <span>P75 ${formatShortBRL(p75)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (ag.id === 'caco') {
+    const ent = ev.cash.entradaLiquida ?? ev.cash.entradaBruta ?? 0;
+    const docs = ev.cash.cartorioTotal ?? ((ev.cash.itbiTotal || 0) + (ev.cash.cartorioRegistro || 0));
+    const ref = ev.cash.reformaTotal ?? ev.reforma?.reformaTotal ?? 0;
+    const sum = Math.max(1, ent + docs + ref);
+    const pA = Math.max(10, Math.round((ent / sum) * 100));
+    const pB = Math.max(8, Math.round((docs / sum) * 100));
+    const pC = Math.max(6, 100 - pA - pB);
+    const anosExtra = ev.cetFinancing?.fgtsAmort?.anosComExtra ?? 14.5;
+    return `
+      <div class="agent-microviz" aria-label="Composição do caixa">
+        <div class="mv-stack-bar">
+          <span class="mv-stack-a" style="width:${pA}%;" title="Entrada"></span>
+          <span class="mv-stack-b" style="width:${pB}%;" title="ITBI + Cartório"></span>
+          <span class="mv-stack-c" style="width:${pC}%;" title="Reforma"></span>
+        </div>
+        <div class="mv-chips-row">
+          <span class="mv-mini-chip">Entrada <strong>${formatShortBRL(ent)}</strong></span>
+          <span class="mv-mini-chip">Docs <strong>${formatShortBRL(docs)}</strong></span>
+          <span class="mv-mini-chip">FGTS <strong>30a → ${anosExtra}a</strong></span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (ag.id === 'bia') {
+    const rooms = (ev.roomAudit?.rooms || []).slice(0, 3);
+    const maxCost = Math.max(1, ...rooms.map((r) => r.cost || 0));
+    return `
+      <div class="agent-microviz" aria-label="Orçamento de reforma por cômodo">
+        <div class="mv-bars-col">
+          ${rooms
+            .map((r) => {
+              const shortName = r.name.split('&')[0].trim().split(',')[0].trim();
+              const pct = Math.max(12, Math.round(((r.cost || 0) / maxCost) * 100));
+              return `
+                <div class="mv-bar-item">
+                  <span>${escapeHtml(shortName)}</span>
+                  <div class="mv-bar-track"><div class="mv-bar-fill" style="width:${pct}%;"></div></div>
+                  <strong>${formatShortBRL(r.cost)}</strong>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (ag.id === 'leo') {
+    const seg = ev.neighborhoodIntel?.segurancaScore ?? ev.neighborhood?.seg ?? 76;
+    const alv = ev.neighborhoodIntel?.alvaras300m ?? 2;
+    const noise = ev.lotGeoRisk?.noiseLevel === 'alto' ? 'Alto' : ev.lotGeoRisk?.noiseLevel === 'baixo' ? 'Baixo' : 'Moderado';
+    return `
+      <div class="agent-microviz" aria-label="Indicadores urbanos da quadra">
+        <div class="mv-chips-row">
+          <span class="mv-mini-chip">Segurança <strong>${seg}/100</strong></span>
+          <span class="mv-mini-chip">Alvarás 300m <strong>${alv}</strong></span>
+          <span class="mv-mini-chip">Ruído <strong>${noise}</strong></span>
+        </div>
+      </div>
+    `;
+  }
+
+  if (ag.id === 'nina') {
+    const cats = (ev.amenitiesProfile?.categories || []).slice(0, 4);
+    const labelMap = {
+      academias: 'Academia',
+      parques: 'Parque',
+      escolas: 'Escola',
+      shoppings: 'Mercado',
+      saude_mobilidade: 'Metrô',
+    };
+    return `
+      <div class="agent-microviz" aria-label="Distância a pé no entorno">
+        <div class="mv-chips-row">
+          ${cats
+            .map((c) => {
+              const mins = Math.max(1, Math.round((Number(c.closestM) || 400) / 80));
+              const shortLbl = labelMap[c.id] || c.title.split(' ')[0];
+              return `<span class="mv-mini-chip">${escapeHtml(shortLbl)} <strong>${mins} min</strong></span>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  if (ag.id === 'rafa') {
+    const yPf = Number(ev.taxAnalysis?.yieldPosIrPf ?? ev.rental.yieldLiqAa ?? 4.5);
+    const yPj = Number(ev.taxAnalysis?.yieldPosIrPj ?? yPf);
+    const ySs = Number((((ev.shortStay?.liquidoMes || 0) * 12) / Math.max(1, p.preco) * 100).toFixed(1));
+    const maxY = Math.max(8, yPf, yPj, ySs);
+    const rows = [
+      { label: 'IR PF', val: yPf, muted: true },
+      { label: 'Holding PJ', val: yPj, muted: false },
+      { label: 'Short-Stay', val: ySs, muted: false },
+    ];
+    return `
+      <div class="agent-microviz" aria-label="Comparativo de yield líquido">
+        <div class="mv-bars-col">
+          ${rows
+            .map(
+              (r) => `
+              <div class="mv-bar-item">
+                <span>${r.label}</span>
+                <div class="mv-bar-track"><div class="mv-bar-fill ${r.muted ? 'is-muted' : ''}" style="width:${Math.max(10, Math.round((r.val / maxY) * 100))}%;"></div></div>
+                <strong>${r.val.toFixed(1)}%</strong>
+              </div>
+            `
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // Júlia (due diligence & negotiation)
+  const pdfCount = (p.qa?.docAudits || []).length;
+  const sigCount = (ev.signals || []).length;
+  return `
+    <div class="agent-microviz" aria-label="Due-diligence e margem de negociação">
+      <div class="mv-chips-row">
+        <span class="mv-mini-chip">Âncora <strong>-${ev.negotiation.anchorDiscPct}%</strong></span>
+        <span class="mv-mini-chip">PDFs <strong>${pdfCount}/3</strong></span>
+        <span class="mv-mini-chip">Sinais <strong>${sigCount} ativos</strong></span>
+      </div>
+    </div>
+  `;
+}
+
+function renderAnalysisTopicCards(ev, councilArg) {
+  const council = councilArg || evaluateAgentCouncil(ev);
 
   const cardsHtml = council.agents
     .map((ag) => {
@@ -1472,7 +1926,7 @@ function renderAnalysisTopicCards(ev) {
           <div class="agent-card-top">
             <div class="agent-card-identity">
               <div class="agent-mascot-clean">
-                ${renderDotMascot(ag.mascotId, { size: 70, stance: ag.stance })}
+                ${renderDotMascot(ag.mascotId, { size: 64, stance: ag.stance })}
               </div>
               <div class="agent-id-copy">
                 <strong>${escapeHtml(ag.name)}</strong>
@@ -1487,6 +1941,8 @@ function renderAnalysisTopicCards(ev) {
           </div>
 
           <p class="agent-opinion-text">${escapeHtml(ag.opinion)}</p>
+
+          ${renderAgentMicroVisual(ag, ev)}
 
           <div class="agent-metric-minimal">
             <div>
@@ -1508,11 +1964,9 @@ function renderAnalysisTopicCards(ev) {
     .join('');
 
   return `
-    ${renderRoundtableCard(ev)}
-
     <div class="pillar-section-label">
       <h2>Parecer dos ${council.agents.length} especialistas</h2>
-      <span>Toque em um especialista para simular, ver o entorno e conversar com ele</span>
+      <span>Toque em qualquer especialista para simular, ver o mapa do entorno e conversar com ele</span>
     </div>
 
     <div class="agents-insights-grid">
@@ -1561,19 +2015,10 @@ function renderRoundtableCard(ev) {
   const key = propertyStorageKey(ev.property);
   const savedRt = state.roundtableByProp[key] || null;
   return `
-    <section class="roundtable-card" aria-label="Mesa Redonda dos 7 Especialistas">
-      <div class="roundtable-head">
-        <div>
-          <h2>Mesa Redonda dos 7 Especialistas</h2>
-          <p>Faça uma pergunta aberta e veja os especialistas relevantes debaterem entre si com base nos números deste imóvel.</p>
-        </div>
-        <span class="roundtable-status" id="roundtable-status">${savedRt ? `${savedRt.turns.length} especialistas debateram` : 'Conselho pronto'}</span>
-      </div>
-
-      <div class="roundtable-prompts">
-        ${ROUNDTABLE_PROMPTS.map(
-          (q) => `<button type="button" class="roundtable-prompt-chip" data-roundtable-prompt="${escapeHtml(q)}">${escapeHtml(q)}</button>`
-        ).join('')}
+    <section class="roundtable-slim-section" aria-label="Mesa Redonda dos 7 Especialistas">
+      <div class="roundtable-slim-head">
+        <strong>Pergunte aos 7 especialistas</strong>
+        <span class="roundtable-status" id="roundtable-status">${savedRt ? `${savedRt.turns.length} especialistas debateram` : 'Debate sob demanda'}</span>
       </div>
 
       <form class="roundtable-form" id="roundtable-form" autocomplete="off">
@@ -1581,11 +2026,17 @@ function renderRoundtableCard(ev) {
           type="text"
           id="roundtable-input"
           class="roundtable-input"
-          placeholder="Pergunte ao conselho (ex.: Vale financiar 80% e alugar no Airbnb?)"
+          placeholder="Ex.: Vale financiar 80% e alugar no Airbnb? O entorno valoriza?"
           aria-label="Perguntar para a Mesa Redonda dos 7 especialistas"
         />
         <button type="submit" class="roundtable-submit" id="roundtable-submit">Debater →</button>
       </form>
+
+      <div class="roundtable-prompts">
+        ${ROUNDTABLE_PROMPTS.slice(0, 3).map(
+          (q) => `<button type="button" class="roundtable-prompt-chip" data-roundtable-prompt="${escapeHtml(q)}">${escapeHtml(q)}</button>`
+        ).join('')}
+      </div>
 
       <div class="roundtable-thread" id="roundtable-thread" ${savedRt ? '' : 'hidden'}>
         ${savedRt ? renderRoundtableTurnsHtml(savedRt) : ''}
@@ -2686,12 +3137,20 @@ function bindDynamicTabEvents() {
   };
   const heroGoBtn = document.getElementById('hero-go-proposta');
   if (heroGoBtn) heroGoBtn.onclick = goProposta;
+  const stickyGoBtn = document.getElementById('sticky-go-proposta');
+  if (stickyGoBtn) stickyGoBtn.onclick = goProposta;
+  const stickyPdfBtn = document.getElementById('sticky-download-pdf');
+  if (stickyPdfBtn) stickyPdfBtn.onclick = downloadExecutiveDossierPdf;
   const cardGoBtn = document.getElementById('card-go-proposta');
   if (cardGoBtn) cardGoBtn.onclick = (e) => { e.stopPropagation(); goProposta(); };
   const sheetGoBtn = document.getElementById('sheet-go-proposta');
   if (sheetGoBtn) sheetGoBtn.onclick = goProposta;
   const boostPasteBtn = document.getElementById('btn-hero-boost-paste');
   if (boostPasteBtn) boostPasteBtn.onclick = () => openPasteModal(true);
+  const favBtn = document.getElementById('btn-toggle-favorite');
+  if (favBtn) favBtn.onclick = () => toggleFavorite(ev.property);
+  const shareTopBtn = document.getElementById('btn-share-from-header');
+  if (shareTopBtn) shareTopBtn.onclick = shareCurrentAnalysis;
 
   // iOS App Store "Hoje" Expandable Story Cards & List Rows
   document.querySelectorAll('[data-open-story]').forEach((card) => {
