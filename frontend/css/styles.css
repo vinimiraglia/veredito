@@ -6999,4 +6999,122 @@ button,
   }
 }
 
+/* Explicit Listing Price vs Suggested Price Hierarchy (Zero Ambiguity) */
+.sticky-asking-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sticky-price-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sticky-eyebrow-tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #6a6a6a;
+}
+
+.sticky-price-delta {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 100px;
+  white-space: nowrap;
+}
+
+.sticky-price-delta.is-over {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.sticky-price-delta.is-good {
+  background: #ecfdf3;
+  color: #008a05;
+}
+
+.sticky-price-delta.is-neutral {
+  background: #f4f4f5;
+  color: #484848;
+}
+
+.sticky-asking-val {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+
+.sticky-asking-meta {
+  font-size: 12.5px;
+  color: #6a6a6a;
+}
+
+.sticky-target-box.is-suggested {
+  background: #f6fbf7;
+  border: 1.5px solid rgba(0, 138, 5, 0.28);
+  border-radius: 14px;
+  padding: 14px 16px;
+  gap: 4px;
+}
+
+.sticky-suggested-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.sticky-target-box .sticky-suggested-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #008a05;
+}
+
+.sticky-target-box .sticky-suggested-disc {
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #008a05;
+  color: #ffffff;
+  padding: 2px 9px;
+  border-radius: 100px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sticky-suggested-val {
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  color: #111111 !important;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.sticky-suggested-save {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: #008a05 !important;
+}
+
+.sticky-suggested-fair {
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+  color: #6a6a6a !important;
+  margin-top: 2px;
+}
+
+
 

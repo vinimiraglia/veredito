@@ -1754,7 +1754,15 @@ function renderEditorialVerdict(ev, councilArg) {
 function renderStickyOfferCard(ev, councilArg) {
   const p = ev.property;
   const council = councilArg || evaluateAgentCouncil(ev);
-  const diffSign = ev.valuation.diffFairPct > 0 ? '+' : '';
+  const diffPct = Number(ev.valuation.diffFairPct || 0);
+  const diffSign = diffPct > 0 ? '+' : '';
+  const diffLabel = diffPct > 3
+    ? `${diffSign}${diffPct}% acima do justo`
+    : diffPct < -3
+    ? `${diffPct}% abaixo do justo`
+    : 'Na faixa justa';
+  const diffCls = diffPct > 3 ? 'is-over' : diffPct < -3 ? 'is-good' : 'is-neutral';
+  const sourceTxt = p.qa?.source || p.const || '';
   const savings = Math.max(0, Math.round(p.preco - ev.negotiation.anchorOffer));
   const parcCet = ev.cetFinancing?.parcSacCet ?? ev.financing.parcAtiva;
   const cetAa = ev.cetFinancing?.cetAa ?? Number((ev.financing.jurosAa + 1.05).toFixed(2));
@@ -1762,11 +1770,23 @@ function renderStickyOfferCard(ev, councilArg) {
 
   return `
     <div class="sticky-offer-card">
-      <div class="sticky-price-head">
-        <div class="sticky-price-main">
-          <strong>${formatBRL(p.preco)}</strong>
-          <span>${formatBRL(p.pm2)}/m² (${diffSign}${ev.valuation.diffFairPct}% vs justo)</span>
+      <div class="sticky-asking-block" aria-label="Preço pedido no anúncio">
+        <div class="sticky-price-label-row">
+          <span class="sticky-eyebrow-tag">Preço do anúncio</span>
+          <span class="sticky-price-delta ${diffCls}">${diffLabel}</span>
         </div>
+        <strong class="sticky-asking-val">${formatBRL(p.preco)}</strong>
+        <span class="sticky-asking-meta">${formatBRL(p.pm2)}/m²${sourceTxt ? ` · ${escapeHtml(sourceTxt)}` : ''}</span>
+      </div>
+
+      <div class="sticky-target-box is-suggested" aria-label="Preço sugerido pelo Veredito">
+        <div class="sticky-suggested-head">
+          <span class="sticky-suggested-pill">Preço sugerido · Veredito</span>
+          ${savings > 0 ? `<span class="sticky-suggested-disc">-${ev.negotiation.anchorDiscPct}%</span>` : ''}
+        </div>
+        <strong class="sticky-suggested-val">${formatBRL(ev.negotiation.anchorOffer)}</strong>
+        <small class="sticky-suggested-save">${savings > 0 ? `Economize até ${formatBRL(savings)} sobre o anúncio` : `Alinhado ao justo estimado (${formatBRL(ev.valuation.fairMid)})`}</small>
+        <span class="sticky-suggested-fair">Valor justo de referência: ${formatBRL(ev.valuation.fairMid)}</span>
       </div>
 
       <div class="sticky-dual-scores" aria-label="Notas para Moradia e Investimento">
@@ -1779,12 +1799,6 @@ function renderStickyOfferCard(ev, councilArg) {
           <span>Para Investir</span>
           <strong>★ ${council.consensusInvestimento.toFixed(1)}</strong>
         </div>
-      </div>
-
-      <div class="sticky-target-box">
-        <span>Alvo recomendado na negociação</span>
-        <strong>${formatBRL(ev.negotiation.anchorOffer)}</strong>
-        <small>${savings > 0 ? `Economize até ${formatBRL(savings)} (-${ev.negotiation.anchorDiscPct}%)` : `Justo hedônico: ${formatBRL(ev.valuation.fairMid)}`}</small>
       </div>
 
       <div class="sticky-facts-list">
@@ -1839,10 +1853,14 @@ function renderAgentMicroVisual(ag, ev) {
     const fairL = Math.max(6, Math.min(72, Math.round(((p25 - minVal) / span) * 100)));
     const fairR = Math.max(6, Math.min(72, Math.round(((maxVal - p75) / span) * 100)));
     return `
-      <div class="agent-microviz" aria-label="Faixa de preço justo">
+      <div class="agent-microviz" aria-label="Comparativo preço do anúncio versus faixa justa">
+        <div class="mv-range-labels">
+          <span>● Anúncio <strong>${formatShortBRL(p.preco)}</strong></span>
+          <span>Sugerido <strong>${formatShortBRL(ev.negotiation.anchorOffer)}</strong></span>
+        </div>
         <div class="mv-range-track">
           <div class="mv-range-fair" style="left:${fairL}%;right:${fairR}%;"></div>
-          <div class="mv-range-dot" style="left:${dotPct}%;" title="Preço pedido: ${formatBRL(p.preco)}"></div>
+          <div class="mv-range-dot" style="left:${dotPct}%;" title="Preço do anúncio: ${formatBRL(p.preco)}"></div>
         </div>
         <div class="mv-range-labels">
           <span>P25 ${formatShortBRL(p25)}</span>
