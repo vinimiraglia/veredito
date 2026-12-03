@@ -7186,6 +7186,667 @@ button,
   }
 }
 
+/* ==========================================================================
+   V15: DESIGN & LAYOUT POLISH (ALL 5 UPGRADES)
+   1. Clean Results Subheader · 2. Symmetrical 1+6 Specialists & Clean Stress Cards
+   3. Unified Pure-White Proposta/Comparar/Visita · 4. Airbnb 1+2 Bento Cover + Home Filters
+   5. Mobile Bottom Sticky Dock + Sticky Story Sheet Header
+   ========================================================================== */
+
+/* Upgrade 4B — Home Recommended Section Header + Filter Pills */
+.home-featured-head-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.uber-recommended-section .home-featured-head-row .home-featured-head {
+  margin-bottom: 0;
+}
+
+.home-rec-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.home-rec-pill {
+  appearance: none;
+  border: 1px solid #dddddd;
+  background: #ffffff;
+  color: #484848;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 100px !important;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.home-rec-pill:hover {
+  border-color: #111111;
+  color: #111111;
+}
+
+.home-rec-pill.is-active {
+  background: #111111;
+  border-color: #111111;
+  color: #ffffff;
+}
+
+/* Upgrade 4A — Airbnb Editorial 1 + 2 Bento Cover on Results */
+.listing-bento-cover {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr);
+  gap: 10px;
+  height: 332px;
+  margin-bottom: 32px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.listing-bento-main {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: #f4f4f5;
+  border: 1px solid #ebebeb;
+  border-radius: 18px 0 0 18px;
+}
+
+.listing-bento-main img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.listing-bento-side {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 10px;
+  height: 100%;
+}
+
+.bento-map-tile {
+  position: relative;
+  overflow: hidden;
+  background: #fafafa;
+  border: 1px solid #ebebeb;
+  border-radius: 0 18px 0 0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 14px;
+  transition: border-color 0.16s ease;
+}
+
+.bento-map-tile:hover,
+.bento-intel-tile:hover {
+  border-color: #111111;
+}
+
+.bento-map-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.bento-map-top,
+.bento-map-foot {
+  position: relative;
+  z-index: 2;
+}
+
+.bento-pill-dark {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(17, 17, 17, 0.88);
+  color: #ffffff;
+  padding: 4px 10px;
+  border-radius: 100px;
+}
+
+.bento-map-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-radius: 12px;
+  padding: 8px 11px;
+}
+
+.bento-map-foot strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: #111111;
+  line-height: 1.2;
+}
+
+.bento-map-foot span {
+  display: block;
+  font-size: 11.5px;
+  color: #6a6a6a;
+  margin-top: 2px;
+}
+
+.bento-link-arrow {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: #111111 !important;
+  white-space: nowrap;
+}
+
+.bento-intel-tile {
+  background: #fafafa;
+  border: 1px solid #ebebeb;
+  border-radius: 0 0 18px 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.bento-intel-tile:hover {
+  background: #ffffff;
+}
+
+.bento-intel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bento-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #6a6a6a;
+}
+
+.bento-intel-stats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.bento-intel-stats strong {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #111111;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-intel-stats span {
+  font-size: 11.5px;
+  color: #6a6a6a;
+}
+
+.bento-intel-sep {
+  width: 1px;
+  height: 30px;
+  background: #e5e5e5;
+}
+
+.bento-intel-foot {
+  margin: 0;
+  font-size: 12px;
+  color: #6a6a6a;
+}
+
+/* Upgrade 2A — Symmetrical 1 (Flagship Val) + 6 (2x3) Specialists Grid — Zero Orphan 7th Card */
+.agents-insights-grid > .agent-card-minimal:last-child:nth-child(odd) {
+  grid-column: auto !important;
+}
+
+.agents-insights-grid > .agent-card-minimal.is-featured-agent {
+  grid-column: 1 / -1 !important;
+  background: #ffffff;
+  border-color: #dddddd;
+}
+
+/* Upgrade 2B — Clean Neutral Stress Test Cards (Only Estresse Carries Subtle Alert Tint) */
+.stress-grid .stress-card {
+  background: #fafafa !important;
+  border: 1px solid #ebebeb !important;
+}
+
+.stress-grid .stress-card:nth-child(1) {
+  border-top: 2px solid #008a05 !important;
+}
+
+.stress-grid .stress-card:nth-child(2) {
+  border-top: 2px solid #111111 !important;
+}
+
+.stress-grid .stress-card:nth-child(3) {
+  background: #fff9f8 !important;
+  border: 1px solid rgba(193, 53, 21, 0.22) !important;
+  border-top: 2px solid #c13515 !important;
+}
+
+/* Upgrade 3 — Unified Pure-White Editorial Architecture for Proposta, Comparar & Visita */
+.editorial-tab-layout {
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.editorial-tab-layout.is-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 40px;
+  align-items: start;
+}
+
+.editorial-tab-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.editorial-flat-section {
+  padding-bottom: 28px;
+  border-bottom: 1px solid #ebebeb;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.editorial-flat-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.editorial-sec-head h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  color: #111111;
+}
+
+.editorial-rounds-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.editorial-round-card {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.editorial-round-card:hover {
+  border-color: #111111;
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+}
+
+.editorial-round-card.is-recommended {
+  background: #f6fbf7;
+  border: 1.5px solid rgba(0, 138, 5, 0.32);
+}
+
+.round-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6a6a6a;
+}
+
+.round-kicker.is-green {
+  color: #008a05;
+}
+
+.editorial-round-card .round-price {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+
+.round-disc-chip {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  background: #f4f4f5;
+  color: #484848;
+  padding: 2px 8px;
+  border-radius: 100px;
+}
+
+.round-disc-chip.is-green {
+  background: #008a05;
+  color: #ffffff;
+}
+
+.editorial-round-card p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #6a6a6a;
+}
+
+.editorial-sim-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.editorial-sim-price {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #111111;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.editorial-sim-sub {
+  font-size: 13px;
+  color: #6a6a6a;
+  margin-top: 2px;
+}
+
+.editorial-sim-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.editorial-sim-disc {
+  font-size: 26px;
+  font-weight: 700;
+  color: #008a05;
+  font-variant-numeric: tabular-nums;
+}
+
+.editorial-sim-right span {
+  font-size: 13px;
+  color: #6a6a6a;
+}
+
+.editorial-pocket-banner {
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editorial-pocket-banner.is-fit {
+  background: #f6fbf7;
+  border: 1px solid rgba(0, 138, 5, 0.24);
+  color: #008a05;
+}
+
+.editorial-pocket-banner.is-tight {
+  background: #fff9f8;
+  border: 1px solid rgba(193, 53, 21, 0.24);
+  color: #c13515;
+}
+
+.editorial-sim-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.editorial-kpi-box {
+  background: #fafafa;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.editorial-kpi-box span {
+  font-size: 12px;
+  color: #6a6a6a;
+}
+
+.editorial-kpi-box strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+
+.editorial-wa-box {
+  min-height: 220px;
+  background: #fafafa !important;
+  border: 1px solid #ebebeb !important;
+  border-radius: 12px !important;
+  font-size: 13.5px !important;
+  line-height: 1.5 !important;
+  color: #222222 !important;
+}
+
+.editorial-clean-card {
+  background: #ffffff !important;
+  border: 1px solid #ebebeb !important;
+  border-radius: 16px !important;
+  padding: 24px !important;
+  box-shadow: none !important;
+}
+
+.editorial-clean-table {
+  background: #ffffff;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.editorial-check-item {
+  background: #fafafa !important;
+  border: 1px solid #ebebeb !important;
+  border-radius: 12px !important;
+}
+
+.editorial-check-item.is-done {
+  background: #f6fbf7 !important;
+  border-color: rgba(0, 138, 5, 0.22) !important;
+}
+
+/* Upgrade 5A — Mobile Airbnb Bottom Sticky Dock */
+.mobile-offer-dock {
+  display: none;
+}
+
+/* Upgrade 5B — Sticky Compact Header Inside Specialist Story Sheets */
+.today-sheet-panel {
+  position: relative;
+}
+
+.today-sheet-panel .openai-sheet-banner {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  background: rgba(255, 255, 255, 0.96) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid #ebebeb;
+  padding-top: 20px;
+  padding-bottom: 18px;
+}
+
+.today-sheet-panel .today-sheet-close {
+  position: sticky;
+  top: 16px;
+  float: right;
+  margin: 14px 16px 0 0;
+  z-index: 25;
+}
+
+@media (max-width: 980px) {
+  .listing-bento-cover {
+    grid-template-columns: 1fr;
+    height: auto;
+    border-radius: 16px;
+  }
+  .listing-bento-main {
+    height: 240px;
+    border-radius: 16px;
+  }
+  .listing-bento-side {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr;
+    height: 156px;
+  }
+  .bento-map-tile {
+    border-radius: 16px;
+  }
+  .bento-intel-tile {
+    border-radius: 16px;
+  }
+  .editorial-tab-layout.is-two-col {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .editorial-rounds-grid {
+    grid-template-columns: 1fr;
+  }
+  .sticky-offer-rail {
+    order: 0 !important;
+  }
+}
+
+@media (max-width: 820px) {
+  #view-result .result-container {
+    padding-bottom: 112px;
+  }
+  .mobile-offer-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-top: 1px solid #ebebeb;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.08);
+  }
+  .mobile-dock-price {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .mobile-dock-price span {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #008a05;
+  }
+  .mobile-dock-price strong {
+    font-size: 18px;
+    font-weight: 700;
+    color: #111111;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+  .mobile-dock-price small {
+    font-size: 11px;
+    color: #6a6a6a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mobile-offer-dock .btn-pill {
+    padding: 10px 18px;
+    font-size: 13.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .magie-header {
+    padding: 10px 14px !important;
+  }
+  .magie-header-inner {
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
+  #header-search-trigger {
+    padding: 7px 12px !important;
+    font-size: 12.5px !important;
+  }
+  #header-search-trigger .kbd-chip {
+    display: none !important;
+  }
+  .header-saved-btn {
+    padding: 7px 11px !important;
+    font-size: 12.5px !important;
+  }
+  #view-result {
+    padding-top: 56px !important;
+  }
+  .result-sticky-bar {
+    top: 56px !important;
+  }
+  .listing-bento-side {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .bento-map-tile {
+    height: 148px;
+  }
+  .bento-intel-tile {
+    height: 136px;
+  }
+  .editorial-sim-kpis {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 
 

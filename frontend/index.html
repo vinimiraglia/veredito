@@ -118,9 +118,12 @@
 
     <!-- 6 RECOMMENDED PROPERTIES GRID (3 x 2, INCLUDING AV. PORTUGAL / SHOPPING ABC LAUNCH) -->
     <section class="home-featured-section uber-recommended-section" aria-label="Imóveis recomendados para analisar">
-      <div class="home-featured-head">
-        <h2>Imóveis recomendados para analisar</h2>
-        <p class="home-featured-sub">Anúncios reais auditados pelos 7 especialistas — clique em qualquer imóvel ou salve para comparar.</p>
+      <div class="home-featured-head-row">
+        <div class="home-featured-head">
+          <h2>Imóveis recomendados para analisar</h2>
+          <p class="home-featured-sub">Anúncios reais auditados pelos 7 especialistas — clique em qualquer imóvel ou salve para comparar.</p>
+        </div>
+        <div class="home-rec-filters" id="home-rec-filters" role="tablist" aria-label="Filtrar imóveis recomendados"></div>
       </div>
       <div class="home-featured-grid" id="home-featured-grid"></div>
     </section>
@@ -135,7 +138,7 @@
     </div>
   </main>
 
-  <!-- RESULT VIEW — LIGHT GLASS CANVAS WITH EACH TOPIC AS A SPACIOUS GLASS CARD -->
+  <!-- RESULT VIEW — AIRBNB EDITORIAL CANVAS -->
   <section id="view-result" class="result-shell" hidden>
     <div class="result-sticky-bar">
       <div class="result-sticky-inner">
@@ -149,8 +152,6 @@
         <div class="result-tools">
           <button type="button" class="btn-pill btn-pill-glass btn-sm" id="btn-toggle-edit">Ajustar dados</button>
           <button type="button" class="btn-pill btn-pill-glass btn-sm" id="btn-open-paste">Colar texto</button>
-          <button type="button" class="btn-pill btn-pill-glass btn-sm" id="btn-share-link">Compartilhar</button>
-          <button type="button" class="btn-pill btn-pill-glass btn-sm" id="btn-print-dossier">Dossiê PDF</button>
         </div>
       </div>
     </div>

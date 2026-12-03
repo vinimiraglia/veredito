@@ -64,6 +64,7 @@ const state = {
   view: 'home',
   goal: 'moradia',
   activeTab: 'resumo',
+  homeRecFilter: 'todos',
   selectedPoleSlug: null,
   avgSalePm2: 10678,
   macro: DEFAULT_MACRO,
@@ -824,9 +825,44 @@ function renderFeaturedHomeCards() {
 
   // 6 diverse recommended properties (3x2 grid), led by Portugal 740 (Av. Portugal / Shopping ABC)
   const featuredIndices = [6, 3, 0, 2, 4, 5];
-  const featuredList = featuredIndices
+  const allFeatured = featuredIndices
     .map((idx) => CATALOG_PROPERTIES[idx])
     .filter(Boolean);
+
+  const filterDefs = [
+    { id: 'todos', label: 'Todos (6)', match: () => true },
+    { id: 'lancamento', label: 'Lançamento', match: (p) => p.est === 'lancamento' || p.est === 'em_obras' },
+    { id: 'sp', label: 'São Paulo', match: (p) => p.cidade === 'São Paulo' },
+    { id: 'abc', label: 'ABC', match: (p) => p.cidade === 'Santo André' },
+    { id: 'sul_mg', label: 'Sul & MG', match: (p) => ['Curitiba', 'Belo Horizonte', 'Florianópolis'].includes(p.cidade) },
+  ];
+
+  const filtersWrap = document.getElementById('home-rec-filters');
+  if (filtersWrap) {
+    filtersWrap.innerHTML = filterDefs
+      .map(
+        (f) => `
+          <button
+            type="button"
+            class="home-rec-pill ${state.homeRecFilter === f.id ? 'is-active' : ''}"
+            data-home-rec-filter="${f.id}"
+            role="tab"
+            aria-selected="${state.homeRecFilter === f.id}"
+          >${f.label}</button>
+        `
+      )
+      .join('');
+
+    filtersWrap.querySelectorAll('[data-home-rec-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.homeRecFilter = btn.getAttribute('data-home-rec-filter') || 'todos';
+        renderFeaturedHomeCards();
+      });
+    });
+  }
+
+  const activeDef = filterDefs.find((f) => f.id === state.homeRecFilter) || filterDefs[0];
+  const featuredList = allFeatured.filter(activeDef.match);
 
   grid.innerHTML = featuredList
     .map((prop, i) => {
@@ -1530,17 +1566,89 @@ function renderResultBody() {
     const lowConf = ev.confidence.pct < 80;
     const photoUrl = resolvePropertyPhoto(p);
 
+    const walkScore = ev.walkScore ?? p.qa?.walkScore ?? 88;
+    const ninaPrem = ev.amenitiesProfile?.totalPremiumPct ?? 8.0;
+    const val36m = ev.neighborhoodIntel?.valorizacaoReal36mPct ?? 4.5;
+    const segScore = ev.neighborhoodIntel?.segurancaScore ?? ev.neighborhood?.seg ?? 78;
+    const anchorPoi = ev.amenitiesProfile?.anchorName || ev.neighborhood?.st || cleanPlaceText(p.bairro);
+    const streetShort = String(p.end || cleanPlaceText(p.bairro)).split(/[·,–-]/)[0].trim();
+
     const coverHtml = `
-      <div class="listing-hero-photo">
-        <img src="${photoUrl}" alt="${escapeHtml(cleanPlaceText(p.nome))}" />
-        <div class="listing-photo-overlay-pills">
-          <span class="photo-glass-pill ${lowConf ? 'is-low' : ''}">
-            ${lowConf ? `Precisão parcial · ${ev.confidence.pct}%` : `✓ Auditoria ${ev.confidence.pct}% (${ev.confidence.realCount}/6 dados reais)`}
-          </span>
-          <span class="photo-glass-pill">
-            Moradia ★ ${council.consensusMoradia.toFixed(1)} · Investir ★ ${council.consensusInvestimento.toFixed(1)}
-          </span>
+      <div class="listing-bento-cover">
+        <div class="listing-bento-main">
+          <img src="${photoUrl}" alt="${escapeHtml(cleanPlaceText(p.nome))}" />
+          <div class="listing-photo-overlay-pills">
+            <span class="photo-glass-pill ${lowConf ? 'is-low' : ''}">
+              ${lowConf ? `Precisão parcial · ${ev.confidence.pct}%` : `✓ Auditoria ${ev.confidence.pct}% (${ev.confidence.realCount}/6 dados reais)`}
+            </span>
+            <span class="photo-glass-pill">
+              Moradia ★ ${council.consensusMoradia.toFixed(1)} · Investir ★ ${council.consensusInvestimento.toFixed(1)}
+            </span>
+          </div>
         </div>
+
+        <div class="listing-bento-side">
+          <div class="bento-map-tile" data-open-story="entorno" role="button" tabindex="0" aria-label="Abrir mapa interativo do entorno com a Nina">
+            <svg class="bento-map-bg" viewBox="0 0 260 155" aria-hidden="true">
+              <defs>
+                <pattern id="bentoGrid" width="28" height="24" patternUnits="userSpaceOnUse">
+                  <rect x="3" y="3" width="22" height="18" rx="3" fill="#f1f1ef" />
+                </pattern>
+              </defs>
+              <rect width="260" height="155" fill="#ffffff" />
+              <rect width="260" height="155" fill="url(#bentoGrid)" />
+              <rect x="172" y="18" width="54" height="32" rx="8" fill="#e6f4ea" />
+              <path d="M -10 132 Q 112 78, 270 28" fill="none" stroke="#e2e2e0" stroke-width="8" />
+              <path d="M -10 132 Q 112 78, 270 28" fill="none" stroke="#ffffff" stroke-width="5.5" />
+              <path d="M 48 -10 Q 126 70, 224 165" fill="none" stroke="#e2e2e0" stroke-width="6.5" />
+              <path d="M 48 -10 Q 126 70, 224 165" fill="none" stroke="#ffffff" stroke-width="4.2" />
+              <circle cx="122" cy="76" r="44" fill="rgba(17,17,17,0.03)" stroke="#111111" stroke-opacity="0.32" stroke-width="1.2" stroke-dasharray="4 3" />
+              <circle cx="122" cy="76" r="9" fill="#111111" stroke="#ffffff" stroke-width="3" />
+            </svg>
+            <div class="bento-map-top">
+              <span class="bento-pill-dark">Walk Score ${walkScore}/100</span>
+            </div>
+            <div class="bento-map-foot">
+              <div>
+                <strong>${escapeHtml(streetShort)}</strong>
+                <span>${escapeHtml(anchorPoi)} · entorno +${ninaPrem}% m²</span>
+              </div>
+              <span class="bento-link-arrow">Mapa ›</span>
+            </div>
+          </div>
+
+          <div class="bento-intel-tile" data-open-story="localizacao" role="button" tabindex="0" aria-label="Ver ciclo de valorização e segurança com o Léo">
+            <div class="bento-intel-head">
+              <span class="bento-eyebrow">Raio-X da quadra</span>
+              <span class="bento-link-arrow">Explorar ›</span>
+            </div>
+            <div class="bento-intel-stats">
+              <div>
+                <strong>+${val36m}%</strong>
+                <span>real em 36m</span>
+              </div>
+              <div class="bento-intel-sep" aria-hidden="true"></div>
+              <div>
+                <strong>${segScore}/100</strong>
+                <span>segurança</span>
+              </div>
+            </div>
+            <p class="bento-intel-foot">${escapeHtml(cleanPlaceText(p.bairro))} · ${ev.neighborhoodIntel?.alvaras300m ?? 2} obras em 300m</p>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const mobileDockHtml = `
+      <div class="mobile-offer-dock" id="mobile-offer-dock" aria-label="Resumo rápido para celular">
+        <div class="mobile-dock-price">
+          <span>Preço sugerido · Veredito</span>
+          <strong>${formatBRL(ev.negotiation.anchorOffer)}</strong>
+          <small>Anúncio: ${formatBRL(p.preco)} · ★ ${council.consensusMoradia.toFixed(1)} / ${council.consensusInvestimento.toFixed(1)}</small>
+        </div>
+        <button type="button" class="btn-pill btn-pill-primary" id="mobile-go-proposta">
+          Montar proposta →
+        </button>
       </div>
     `;
 
@@ -1557,6 +1665,7 @@ function renderResultBody() {
           ${renderStickyOfferCard(ev, council)}
         </aside>
       </div>
+      ${mobileDockHtml}
     `;
   } else {
     let tabHtml = '';
@@ -2003,7 +2112,7 @@ function renderAnalysisTopicCards(ev, councilArg) {
   const council = councilArg || evaluateAgentCouncil(ev);
 
   const cardsHtml = council.agents
-    .map((ag) => {
+    .map((ag, idx) => {
       const kbText = ag.knowledgeBase.sources.join(' · ');
       const subLinksInline =
         ag.stories.length > 1
@@ -2015,7 +2124,7 @@ function renderAnalysisTopicCards(ev, councilArg) {
           : '';
 
       return `
-        <article class="agent-insight-card agent-card-minimal" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
+        <article class="agent-insight-card agent-card-minimal ${idx === 0 ? 'is-featured-agent' : ''}" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
           <div class="agent-card-top">
             <div class="agent-card-identity">
               <div class="agent-mascot-clean">
@@ -2971,68 +3080,89 @@ function renderTabProposta(ev) {
   const ao = sim.affordabilityAtOffer;
 
   return `
-    <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
-      <div class="rounds-grid">
-        <button type="button" class="magie-card glass-card card-interactive" data-jump-disc="${neg.openDiscPct}">
-          <span class="eyebrow-tag">Rodada 1 · Abertura (-${neg.openDiscPct}%)</span>
-          <div class="round-price">${formatBRL(neg.openOffer)}</div>
-          <p class="card-desc">Âncora inicial firme baseada no desvio hedônico e reforma estimada.</p>
-        </button>
+    <div class="editorial-tab-layout is-two-col">
+      <div class="editorial-tab-main">
+        <section class="editorial-flat-section">
+          <div class="editorial-sec-head">
+            <span class="sticky-eyebrow-tag">Estratégia em 3 rodadas</span>
+            <h2>Escolha o ponto de partida da negociação</h2>
+          </div>
 
-        <button type="button" class="magie-card glass-volt card-interactive" data-jump-disc="${neg.anchorDiscPct}">
-          <span class="confidence-pill">Rodada 2 · Alvo Ideal (-${neg.anchorDiscPct}%)</span>
-          <div class="round-price text-primary">${formatBRL(neg.anchorOffer)}</div>
-          <p class="card-desc">Ponto ótimo de risco/retorno onde a compra passa a compensar com folga.</p>
-        </button>
+          <div class="rounds-grid editorial-rounds-grid">
+            <div role="button" tabindex="0" class="editorial-round-card" data-jump-disc="${neg.openDiscPct}">
+              <span class="round-kicker">Rodada 1 · Abertura</span>
+              <div class="round-price">${formatBRL(neg.openOffer)}</div>
+              <span class="round-disc-chip">-${neg.openDiscPct}% sobre o anúncio</span>
+              <p>Âncora inicial firme baseada no desvio hedônico e reforma estimada.</p>
+            </div>
 
-        <button type="button" class="magie-card glass-sand card-interactive" data-jump-disc="${neg.maxDiscPct}">
-          <span class="pill-tag" style="align-self:flex-start;">Rodada 3 · Teto Máximo (-${neg.maxDiscPct}%)</span>
-          <div class="round-price">${formatBRL(neg.maxOffer)}</div>
-          <p class="card-desc">Limite defensável. Acima disso, priorize comparáveis na mesma região.</p>
-        </button>
+            <div role="button" tabindex="0" class="editorial-round-card is-recommended" data-jump-disc="${neg.anchorDiscPct}">
+              <span class="round-kicker is-green">Rodada 2 · Preço sugerido</span>
+              <div class="round-price">${formatBRL(neg.anchorOffer)}</div>
+              <span class="round-disc-chip is-green">-${neg.anchorDiscPct}% sobre o anúncio</span>
+              <p>Ponto ótimo de risco/retorno onde a compra passa a compensar com folga.</p>
+            </div>
+
+            <div role="button" tabindex="0" class="editorial-round-card" data-jump-disc="${neg.maxDiscPct}">
+              <span class="round-kicker">Rodada 3 · Teto máximo</span>
+              <div class="round-price">${formatBRL(neg.maxOffer)}</div>
+              <span class="round-disc-chip">-${neg.maxDiscPct}% sobre o anúncio</span>
+              <p>Limite defensável. Acima disso, priorize comparáveis na mesma região.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="editorial-flat-section">
+          <div class="editorial-sim-head">
+            <div>
+              <span class="sticky-eyebrow-tag">Simulador de proposta (-2% a +20%)</span>
+              <div class="editorial-sim-price" id="sim-offer-price">${formatBRL(sim.newPrice)}</div>
+              <div class="editorial-sim-sub">Preço do anúncio: ${formatBRL(ev.property.preco)}</div>
+            </div>
+            <div class="editorial-sim-right">
+              <strong class="editorial-sim-disc" id="sim-disc-label">${sim.discountPct >= 0 ? `-${sim.discountPct.toFixed(1)}%` : `+${Math.abs(sim.discountPct).toFixed(1)}%`}</strong>
+              <span id="sim-savings-label">Economia direta: ${formatBRL(sim.directSavings)}</span>
+              ${aff.active && aff.personalMaxPrice ? `
+                <button type="button" class="home-rec-pill is-active" data-jump-disc="${aff.sliderTargetDiscountPct}">
+                  Meu teto (${formatBRL(aff.personalMaxPrice)})
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          ${ao && ao.active ? `
+            <div id="sim-pocket-banner" class="editorial-pocket-banner ${ao.fitsPocket ? 'is-fit' : 'is-tight'}">
+              <strong>${ao.fitsPocket ? '✓ Essa oferta cabe no seu bolso:' : '⚠ Essa oferta ainda aperta seu orçamento:'}</strong>
+              <span>${ao.rendaFamiliarMes > 0 ? `${ao.comprometimentoPct}% da renda` : ''}${ao.rendaFamiliarMes > 0 && ao.caixaDisponivel > 0 ? ' · ' : ''}${ao.caixaDisponivel > 0 ? `${ao.folgaCaixa >= 0 ? `folga de ${formatBRL(ao.folgaCaixa)}` : `déficit de ${formatBRL(Math.abs(ao.folgaCaixa))}`} no caixa` : ''}</span>
+            </div>
+          ` : ''}
+
+          <input type="range" id="offer-slider" class="offer-slider" min="-2" max="20" step="0.5" value="${sim.discountPct}" />
+
+          <div class="sim-kpis editorial-sim-kpis">
+            <div class="editorial-kpi-box"><span>Nova nota</span><strong id="sim-new-score">${sim.newScore}/10 (${sim.scoreBoost >= 0 ? '+' : ''}${sim.scoreBoost})</strong></div>
+            <div class="editorial-kpi-box"><span>Novo R$/m² vs bairro</span><strong id="sim-new-pm2">${formatBRL(sim.newPm2)}/m² (${sim.newDelta > 0 ? '+' : ''}${sim.newDelta}%)</strong></div>
+            <div class="editorial-kpi-box"><span>Parcela + Fixo/mês</span><strong id="sim-monthly">${formatBRL(sim.newMonthlyTotal)}/mês</strong></div>
+            <div class="editorial-kpi-box"><span>Economia em juros</span><strong id="sim-lifetime">${formatBRL(sim.interestSavingsLifetime)}</strong></div>
+          </div>
+        </section>
       </div>
 
-      <article class="magie-card glass-card">
-        <div class="card-top-row" style="flex-wrap:wrap;">
-          <div>
-            <span class="eyebrow-tag">Simulador em tempo real (-2% a +20%)</span>
-            <div class="topic-kpi" id="sim-offer-price" style="margin-top:10px;">${formatBRL(sim.newPrice)}</div>
+      <aside class="sticky-offer-rail" aria-label="Mensagem pronta para enviar no WhatsApp">
+        <div class="sticky-offer-card">
+          <div class="editorial-sec-head" style="margin:0;">
+            <span class="sticky-eyebrow-tag">Pronto para enviar</span>
+            <h3 style="margin:4px 0 0;font-size:18px;font-weight:650;color:#111111;">Proposta para WhatsApp</h3>
           </div>
-          <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
-            <strong class="topic-kpi text-primary" id="sim-disc-label">${sim.discountPct >= 0 ? `-${sim.discountPct.toFixed(1)}%` : `+${Math.abs(sim.discountPct).toFixed(1)}%`}</strong>
-            <div style="font-size:13.5px;color:var(--muted-fg);" id="sim-savings-label">Economia direta: ${formatBRL(sim.directSavings)}</div>
-            ${aff.active && aff.personalMaxPrice ? `
-              <button type="button" class="quick-chip quick-chip-accent" data-jump-disc="${aff.sliderTargetDiscountPct}">
-                Ir para meu teto pessoal (${formatBRL(aff.personalMaxPrice)})
-              </button>
-            ` : ''}
-          </div>
+          <p style="margin:0;font-size:13px;line-height:1.45;color:#6a6a6a;">
+            Texto atualizado automaticamente com o valor do simulador e os comparáveis reais da região.
+          </p>
+          <textarea id="whatsapp-box" class="whatsapp-textarea editorial-wa-box">${escapeHtml(sim.whatsappText)}</textarea>
+          <button type="button" class="btn-pill btn-pill-primary" id="btn-copy-whatsapp" style="width:100%;">
+            Copiar mensagem para WhatsApp →
+          </button>
         </div>
-
-        ${ao && ao.active ? `
-          <div id="sim-pocket-banner" class="confidence-boost-bar" style="background:${ao.fitsPocket ? 'rgba(223,242,220,0.75)' : 'rgba(253,229,225,0.78)'};border-color:${ao.fitsPocket ? 'rgba(59,141,66,0.28)' : 'rgba(201,59,43,0.28)'};color:${ao.fitsPocket ? 'var(--primary-deep)' : 'var(--danger)'};">
-            <strong>${ao.fitsPocket ? '✓ Essa oferta cabe no seu bolso:' : '⚠ Essa oferta ainda aperta seu orçamento:'}</strong>
-            <span>${ao.rendaFamiliarMes > 0 ? `${ao.comprometimentoPct}% da renda` : ''}${ao.rendaFamiliarMes > 0 && ao.caixaDisponivel > 0 ? ' · ' : ''}${ao.caixaDisponivel > 0 ? `${ao.folgaCaixa >= 0 ? `folga de ${formatBRL(ao.folgaCaixa)}` : `déficit de ${formatBRL(Math.abs(ao.folgaCaixa))}`} no caixa` : ''}</span>
-          </div>
-        ` : ''}
-
-        <input type="range" id="offer-slider" class="offer-slider" min="-2" max="20" step="0.5" value="${sim.discountPct}" />
-
-        <div class="sim-kpis">
-          <div class="topic-metric-pill"><span>Nova Nota</span><strong class="text-primary" id="sim-new-score">${sim.newScore}/10 (${sim.scoreBoost >= 0 ? '+' : ''}${sim.scoreBoost})</strong></div>
-          <div class="topic-metric-pill"><span>Novo R$/m² vs bairro</span><strong id="sim-new-pm2">${formatBRL(sim.newPm2)}/m² (${sim.newDelta > 0 ? '+' : ''}${sim.newDelta}%)</strong></div>
-          <div class="topic-metric-pill"><span>Parcela + Fixo/mês</span><strong id="sim-monthly">${formatBRL(sim.newMonthlyTotal)}/mês</strong></div>
-          <div class="topic-metric-pill"><span>Economia financiamento</span><strong class="text-primary" id="sim-lifetime">${formatBRL(sim.interestSavingsLifetime)}</strong></div>
-        </div>
-
-        <div>
-          <div class="card-top-row" style="margin-bottom:12px;">
-            <span class="eyebrow-tag">Mensagem pronta para WhatsApp (com comparáveis do bairro)</span>
-            <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-copy-whatsapp">Copiar mensagem →</button>
-          </div>
-          <textarea id="whatsapp-box" class="whatsapp-textarea">${escapeHtml(sim.whatsappText)}</textarea>
-        </div>
-      </article>
+      </aside>
     </div>
   `;
 }
@@ -3060,23 +3190,25 @@ function renderTabComparar() {
   }));
   const cmp = compareEvaluations(evals);
   const councilCmp = compareWithAgentCouncil(evals);
+  const councils = evals.map((e) => evaluateAgentCouncil(e));
   const maxVotes = councilCmp.tally.length ? Math.max(...councilCmp.tally) : 0;
   const suggestions = CATALOG_PROPERTIES.filter((c) => !state.compareList.some((x) => propertyStorageKey(x) === propertyStorageKey(c))).slice(0, 3);
 
   const rows = [
-    { label: 'Preço pedido', key: 'preco', fmt: (e) => formatBRL(e.property.preco) },
-    { label: 'Alvo recomendado', key: 'alvo', fmt: (e) => formatBRL(e.negotiation.anchorOffer) },
+    { label: 'Preço do anúncio', key: 'preco', fmt: (e) => formatBRL(e.property.preco) },
+    { label: 'Preço sugerido (Veredito)', key: 'alvo', fmt: (e) => formatBRL(e.negotiation.anchorOffer) },
     { label: 'R$/m² pedido', key: 'pm2', fmt: (e) => `${formatBRL(e.property.pm2)}/m² (${e.property.delta > 0 ? '+' : ''}${e.property.delta}%)` },
     { label: 'Caixa necessário hoje', key: 'caixaHoje', fmt: (e) => formatBRL(e.cash.totalCaixaHoje) },
     { label: 'Custo mensal total', key: 'custoMensal', fmt: (e) => `${formatBRL(e.rental.custoMensalTotal)}/mês` },
     { label: 'Condomínio + IPTU', key: 'fixoMes', fmt: (e) => `${formatBRL(e.rental.custoFixoMes)}/mês` },
     { label: 'Yield pós-IR (PF)', key: 'yieldLiq', fmt: (e) => `${e.taxAnalysis?.yieldPosIrPf ?? e.rental.yieldLiqAa}% a.a.` },
-    { label: `Nota (${state.goal === 'investimento' ? 'Invest.' : 'Moradia'})`, key: 'score', fmt: (e) => `${e.scores.finalScore}/10` },
+    { label: 'Nota · Para Morar', key: 'score', fmt: (_e, idx) => `★ ${councils[idx].consensusMoradia.toFixed(1)}/10` },
+    { label: 'Nota · Para Investir', key: 'scoreInv', fmt: (_e, idx) => `★ ${councils[idx].consensusInvestimento.toFixed(1)}/10` },
   ];
 
   const councilVotesHtml = evals.length > 1
     ? `
-      <section class="compare-council-card" aria-label="Voto dos 7 Especialistas">
+      <section class="compare-council-card editorial-clean-card" aria-label="Voto dos 7 Especialistas">
         <div class="roundtable-head">
           <div>
             <h2>Voto dos 7 Especialistas</h2>
@@ -3110,7 +3242,7 @@ function renderTabComparar() {
       </section>
     `
     : `
-      <section class="compare-council-card">
+      <section class="compare-council-card editorial-clean-card">
         <div class="roundtable-head">
           <div>
             <h2>Voto dos 7 Especialistas</h2>
@@ -3121,27 +3253,27 @@ function renderTabComparar() {
     `;
 
   return `
-    <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
-      <article class="magie-card glass-card">
-        <div>
-          <span class="eyebrow-tag">Comparador lado a lado (${evals.length}/3)</span>
-          <h2 class="card-h3" style="margin-top:8px;">Qual imóvel entrega mais <span class="accent-word">valor</span>?</h2>
+    <div class="editorial-tab-layout">
+      <section class="editorial-clean-card">
+        <div class="editorial-sec-head" style="margin-bottom:14px;">
+          <span class="sticky-eyebrow-tag">Comparador lado a lado (${evals.length}/3)</span>
+          <h2>Qual imóvel entrega mais valor?</h2>
         </div>
-        <form id="compare-url-form" style="display:flex;gap:10px;flex-wrap:wrap;">
-          <input type="text" id="compare-url-input" class="url-input" style="background:rgba(255,255,255,0.85);border:1px solid rgba(20,28,21,0.12);border-radius:999px;padding:10px 18px;" placeholder="Cole outra URL para comparar..." required />
+        <form id="compare-url-form" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+          <input type="text" id="compare-url-input" class="url-input" style="background:#f3f3f3;border:1.5px solid transparent;border-radius:100px;padding:11px 18px;flex:1;min-width:240px;" placeholder="Cole outra URL para comparar..." required />
           <button type="submit" class="btn-pill btn-pill-primary btn-sm">+ Adicionar URL</button>
         </form>
         ${suggestions.length ? `
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:13px;color:var(--muted-fg);">Adicionar em 1 clique:</span>
-            ${suggestions.map((s) => `<button type="button" class="filter-chip" data-quick-compare-id="${escapeHtml(s.qa.id)}">+ ${escapeHtml(s.bairro)} (${formatBRL(s.preco)})</button>`).join('')}
+            <span style="font-size:13px;color:#6a6a6a;">Adicionar em 1 clique:</span>
+            ${suggestions.map((s) => `<button type="button" class="home-rec-pill" data-quick-compare-id="${escapeHtml(s.qa.id)}">+ ${escapeHtml(s.bairro)} (${formatBRL(s.preco)})</button>`).join('')}
           </div>
         ` : ''}
-      </article>
+      </section>
 
       ${councilVotesHtml}
 
-      <div class="compare-table-wrap">
+      <div class="compare-table-wrap editorial-clean-table">
         <table class="compare-table">
           <thead>
             <tr>
@@ -3149,8 +3281,8 @@ function renderTabComparar() {
               ${evals.map((e, idx) => `
                 <th>
                   ${cmp.winnerIndex === idx && evals.length > 1 ? `<span class="compare-winner-badge">MELHOR VALOR</span><br/>` : ''}
-                  <strong style="color:var(--fg);">${escapeHtml(cleanPlaceText(e.property.nome))}</strong><br/>
-                  <span style="font-size:12.5px;color:var(--muted-fg);">${escapeHtml(cleanPlaceText(e.property.bairro))} · ${e.property.m2Min}m²</span>
+                  <strong style="color:#111111;">${escapeHtml(cleanPlaceText(e.property.nome))}</strong><br/>
+                  <span style="font-size:12.5px;color:#6a6a6a;">${escapeHtml(cleanPlaceText(e.property.bairro))} · ${e.property.m2Min}m²</span>
                   ${evals.length > 1 ? `<br/><button type="button" class="text-link-btn" data-remove-compare="${idx}" style="font-size:12px;">Remover</button>` : ''}
                 </th>
               `).join('')}
@@ -3160,7 +3292,7 @@ function renderTabComparar() {
             ${rows.map((r) => `
               <tr>
                 <td>${r.label}</td>
-                ${evals.map((e, idx) => `<td class="${evals.length > 1 && cmp.metricWinners[r.key] === idx ? 'compare-best-cell' : ''}">${r.fmt(e)}</td>`).join('')}
+                ${evals.map((e, idx) => `<td class="${evals.length > 1 && cmp.metricWinners[r.key] === idx ? 'compare-best-cell' : ''}">${r.fmt(e, idx)}</td>`).join('')}
               </tr>
             `).join('')}
           </tbody>
@@ -3178,42 +3310,47 @@ function renderTabVisita(ev) {
   const doneCount = items.filter((it) => savedChecks[it.id]).length;
 
   return `
-    <div style="margin-top:28px;display:flex;flex-direction:column;gap:24px;">
-      <article class="magie-card glass-volt">
-        <div class="card-top-row">
-          <div>
-            <span class="eyebrow-tag" style="background:rgba(255,255,255,0.85);">Checklist presencial adaptado</span>
-            <h2 class="card-h3" style="margin-top:8px;">O que conferir na <span class="accent-word">visita</span></h2>
+    <div class="editorial-tab-layout is-two-col">
+      <section class="editorial-clean-card">
+        <div class="card-top-row" style="margin-bottom:16px;">
+          <div class="editorial-sec-head" style="margin:0;">
+            <span class="sticky-eyebrow-tag">Checklist presencial adaptado</span>
+            <h2>O que conferir na visita</h2>
           </div>
-          <span class="topic-score-badge">${doneCount}/${items.length}</span>
+          <span class="sticky-score-badge">${doneCount}/${items.length}</span>
         </div>
 
         <div class="checklist-list">
           ${items.map((it) => {
             const checked = Boolean(savedChecks[it.id]);
             return `
-              <label class="checklist-item ${checked ? 'is-done' : ''}">
+              <label class="checklist-item editorial-check-item ${checked ? 'is-done' : ''}">
                 <input type="checkbox" data-visit-check="${it.id}" ${checked ? 'checked' : ''} />
                 <div>
-                  <span style="font-size:11.5px;font-weight:700;color:var(--primary-deep);text-transform:uppercase;">${escapeHtml(it.cat)}</span>
-                  <div class="check-text" style="margin-top:3px;font-size:14.5px;">${escapeHtml(it.label)}</div>
+                  <span style="font-size:11px;font-weight:700;color:#6a6a6a;text-transform:uppercase;letter-spacing:0.04em;">${escapeHtml(it.cat)}</span>
+                  <div class="check-text" style="margin-top:3px;font-size:14.5px;color:#111111;">${escapeHtml(it.label)}</div>
                 </div>
               </label>
             `;
           }).join('')}
         </div>
-      </article>
+      </section>
 
-      <article class="magie-card glass-card">
-        <div class="card-top-row">
-          <div>
-            <span class="eyebrow-tag">Anotações de campo</span>
-            <h3 class="card-h3" style="margin-top:8px;">Observações para o <span class="accent-word">dossiê</span></h3>
+      <aside class="sticky-offer-rail" aria-label="Anotações de visita e dossiê PDF">
+        <div class="sticky-offer-card">
+          <div class="editorial-sec-head" style="margin:0;">
+            <span class="sticky-eyebrow-tag">Anotações de campo</span>
+            <h3 style="margin:4px 0 0;font-size:18px;font-weight:650;color:#111111;">Observações para o dossiê</h3>
           </div>
-          <button type="button" class="btn-pill btn-pill-primary btn-sm" id="btn-print-from-visit">Baixar Dossiê PDF</button>
+          <p style="margin:0;font-size:13px;line-height:1.45;color:#6a6a6a;">
+            Salvo automaticamente neste imóvel e incluído ao exportar o Dossiê Executivo PDF.
+          </p>
+          <textarea id="visit-notes" class="whatsapp-textarea editorial-wa-box" style="min-height:180px;" placeholder="Sol da manhã, ruído na rua, portaria, abertura do proprietário...">${escapeHtml(savedNotes)}</textarea>
+          <button type="button" class="btn-pill btn-pill-primary" id="btn-print-from-visit" style="width:100%;">
+            Baixar Dossiê PDF
+          </button>
         </div>
-        <textarea id="visit-notes" class="whatsapp-textarea" style="min-height:150px;" placeholder="Sol da manhã, ruído na rua, portaria, abertura do proprietário...">${escapeHtml(savedNotes)}</textarea>
-      </article>
+      </aside>
     </div>
   `;
 }
@@ -3227,11 +3364,14 @@ function bindDynamicTabEvents() {
     state.activeTab = 'proposta';
     syncResultTabs();
     renderResultBody();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const heroGoBtn = document.getElementById('hero-go-proposta');
   if (heroGoBtn) heroGoBtn.onclick = goProposta;
   const stickyGoBtn = document.getElementById('sticky-go-proposta');
   if (stickyGoBtn) stickyGoBtn.onclick = goProposta;
+  const mobileGoBtn = document.getElementById('mobile-go-proposta');
+  if (mobileGoBtn) mobileGoBtn.onclick = goProposta;
   const stickyPdfBtn = document.getElementById('sticky-download-pdf');
   if (stickyPdfBtn) stickyPdfBtn.onclick = downloadExecutiveDossierPdf;
   const cardGoBtn = document.getElementById('card-go-proposta');
