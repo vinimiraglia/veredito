@@ -8265,6 +8265,26 @@ button,
   }
 }
 
+/* Single Focused URL Input Polish */
+.uber-search-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #6a6a6a;
+  flex-shrink: 0;
+}
+
+.uber-input-row:focus-within .uber-search-icon {
+  color: #111111;
+}
+
+.uber-fields-stack .uber-input-row {
+  height: 56px;
+  border-radius: 14px;
+  padding: 0 16px 0 18px;
+}
+
+
 
 
 

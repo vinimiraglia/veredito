@@ -67,40 +67,28 @@
           Cole o link de qualquer anúncio. Nossos 7 especialistas analisam o imóvel para <strong>morar e investir</strong> — preço justo, caixa real, entorno e quanto negociar.
         </p>
 
-        <!-- Uber-style Connected 2-Field Form Stack -->
-        <form class="uber-hero-form" id="home-url-form" autocomplete="off">
+        <!-- Single Focused Listing URL / CEP Input -->
+        <form class="uber-hero-form" id="home-url-form" autocomplete="off" novalidate>
           <div class="uber-fields-stack">
-            <div class="uber-connector-line" aria-hidden="true"></div>
-
-            <!-- Field 1: Listing URL or CEP -->
             <div class="uber-input-row" id="home-url-bar">
-              <span class="uber-node-dot" aria-hidden="true"></span>
+              <span class="uber-search-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+              </span>
               <input
                 type="text"
                 id="home-url-input"
                 class="uber-field-input"
-                placeholder="Cole o link do anúncio (ZAP, QuintoAndar, Chaves na Mão) ou CEP"
+                placeholder="Cole o link do anúncio (ZAP, QuintoAndar, Loft) ou CEP"
                 aria-label="URL do anúncio do imóvel ou CEP"
                 autofocus
-                required
               />
               <span class="portal-tag" id="portal-detect-pill" hidden></span>
               <button type="button" class="google-clear-btn" id="home-clear-url" aria-label="Limpar busca" hidden>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
               </button>
-            </div>
-
-            <!-- Field 2: Optional Monthly Family Income (feeds Caco's pocket check!) -->
-            <div class="uber-input-row">
-              <span class="uber-node-square" aria-hidden="true"></span>
-              <input
-                type="text"
-                id="home-budget-input"
-                class="uber-field-input"
-                inputmode="numeric"
-                placeholder="Sua renda familiar mensal (opcional · ex.: R$ 22.000)"
-                aria-label="Renda familiar mensal opcional para checar se cabe no bolso"
-              />
             </div>
           </div>
 

@@ -382,12 +382,10 @@ function bindGlobalEvents() {
   document.getElementById('home-url-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const raw = homeInput?.value.trim();
-    if (!raw) return;
-    const budgetRaw = document.getElementById('home-budget-input')?.value || '';
-    const budgetDigits = Number(budgetRaw.replace(/[^\d]/g, ''));
-    if (budgetDigits >= 2000) {
-      state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: budgetDigits };
-      saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    if (!raw) {
+      homeInput?.focus();
+      showToast('Cole o link do anúncio ou digite um CEP para analisar.');
+      return;
     }
     setHomeMascotsState('thinking');
     await analyzeIncomingUrl(raw);
