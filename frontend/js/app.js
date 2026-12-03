@@ -773,52 +773,52 @@ function setHomeMascotsState(nextState) {
 function renderHomeDotsCrew() {
   const crew = document.getElementById('home-dots-crew');
   if (!crew) return;
-  crew.innerHTML = AGENT_ROSTER.map(
-    (ag) => `
-      <div class="home-dot-chip" title="${escapeHtml(ag.name)} · ${escapeHtml(ag.role)} — ${escapeHtml(ag.tagline)}">
-        ${renderDotMascot(ag.mascotId, { size: 54, wobnimoState: 'idle', interactive: true })}
-        <span class="home-dot-tip"><strong>${escapeHtml(ag.name)}</strong> · ${escapeHtml(ag.shortRole)}</span>
+
+  // Staggered 3-column square distribution (2 + 3 + 2 = 7 specialist squares)
+  const colIndices = [
+    [0, 3],       // Col 1 (offset): Val (Preço), Léo (Geo-Risco)
+    [1, 4, 6],    // Col 2 (center): Caco (Caixa), Nina (Entorno), Júlia (Jurídico)
+    [2, 5],       // Col 3 (offset): Bia (Reforma), Rafa (Yield & IR)
+  ];
+
+  const renderSquare = (ag) => `
+    <div
+      class="agent-hero-square"
+      data-hero-agent="${ag.id}"
+      title="${escapeHtml(ag.name)} · ${escapeHtml(ag.role)} — ${escapeHtml(ag.tagline)}"
+    >
+      <div class="agent-hero-square-mascot">
+        ${renderDotMascot(ag.mascotId, { size: 74, wobnimoState: 'idle', interactive: true })}
       </div>
-    `
-  ).join('');
-}
-
-function renderHomeHeroMosaic() {
-  const mosaic = document.getElementById('home-hero-mosaic');
-  if (!mosaic) return;
-
-  // Uber-style 2-column staggered architectural photo mosaic (6 distinct properties)
-  const mapIdx = [6, 3, 0, 4, 5, 2];
-  const col1 = [0, 2, 4];
-  const col2 = [1, 3, 5];
-
-  const renderTile = (photoIdx) => {
-    const item = HERO_MOSAIC_PHOTOS[photoIdx];
-    const catalogIdx = mapIdx[photoIdx];
-    if (!item) return '';
-    return `
-      <button type="button" class="uber-mosaic-tile" data-mosaic-catalog-idx="${catalogIdx}" aria-label="Analisar ${escapeHtml(item.label)}">
-        <img src="${item.src}" alt="${escapeHtml(item.label)}" loading="eager" />
-        <span class="uber-mosaic-caption">${escapeHtml(item.label)}</span>
-      </button>
-    `;
-  };
-
-  mosaic.innerHTML = `
-    <div class="uber-mosaic-col is-left">
-      ${col1.map(renderTile).join('')}
-    </div>
-    <div class="uber-mosaic-col is-right">
-      ${col2.map(renderTile).join('')}
+      <div class="agent-hero-square-meta">
+        <strong>${escapeHtml(ag.name)}</strong>
+        <span>${escapeHtml(ag.shortRole)}</span>
+      </div>
     </div>
   `;
 
-  mosaic.querySelectorAll('[data-mosaic-catalog-idx]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const prop = CATALOG_PROPERTIES[Number(btn.getAttribute('data-mosaic-catalog-idx'))];
-      if (prop) openProperty(prop);
+  crew.innerHTML = colIndices
+    .map(
+      (col, idx) => `
+      <div class="agent-bento-col ${idx === 1 ? 'is-center' : 'is-side'}">
+        ${col.map((i) => (AGENT_ROSTER[i] ? renderSquare(AGENT_ROSTER[i]) : '')).join('')}
+      </div>
+    `
+    )
+    .join('');
+
+  crew.querySelectorAll('.agent-hero-square').forEach((sq) => {
+    sq.addEventListener('click', () => {
+      const wob = sq.querySelector('wobnimo-mascot');
+      if (!wob) return;
+      wob.setAttribute('state', 'happy');
+      setTimeout(() => wob.setAttribute('state', 'idle'), 1400);
     });
   });
+}
+
+function renderHomeHeroMosaic() {
+  // Right hero column now showcases the 7 3D specialist squares via renderHomeDotsCrew()
 }
 
 function renderFeaturedHomeCards() {
@@ -1541,7 +1541,7 @@ function renderResultBody() {
             ${lowConf ? `Precisão parcial · ${ev.confidence.pct}%` : `✓ Auditoria ${ev.confidence.pct}% (${ev.confidence.realCount}/6 dados reais)`}
           </span>
           <span class="photo-glass-pill">
-            ★ ${council.consensusScore.toFixed(1)}/10 · ${escapeHtml(council.consensusLine)}
+            Moradia ★ ${council.consensusMoradia.toFixed(1)} · Investir ★ ${council.consensusInvestimento.toFixed(1)}
           </span>
         </div>
       </div>
@@ -1724,7 +1724,7 @@ function renderEditorialVerdict(ev, councilArg) {
     <section class="editorial-verdict-section" aria-label="Resumo executivo do imóvel">
       <div class="editorial-verdict-kicker">
         <span class="openai-step-dot openai-step-${ev.verdict.tier}" aria-hidden="true"></span>
-        <span>Análise independente · ${ev.goal === 'investimento' ? 'Foco Investimento' : 'Foco Moradia'}</span>
+        <span>Análise completa · Moradia &amp; Investimento</span>
       </div>
 
       <h2 class="editorial-verdict-headline">${escapeHtml(ev.verdict.headline)}</h2>
@@ -1767,7 +1767,18 @@ function renderStickyOfferCard(ev, councilArg) {
           <strong>${formatBRL(p.preco)}</strong>
           <span>${formatBRL(p.pm2)}/m² (${diffSign}${ev.valuation.diffFairPct}% vs justo)</span>
         </div>
-        <span class="sticky-score-badge" title="Consenso dos 7 especialistas">★ ${council.consensusScore.toFixed(1)}</span>
+      </div>
+
+      <div class="sticky-dual-scores" aria-label="Notas para Moradia e Investimento">
+        <div class="sticky-dual-item">
+          <span>Para Morar</span>
+          <strong>★ ${council.consensusMoradia.toFixed(1)}</strong>
+        </div>
+        <div class="sticky-dual-divider" aria-hidden="true"></div>
+        <div class="sticky-dual-item">
+          <span>Para Investir</span>
+          <strong>★ ${council.consensusInvestimento.toFixed(1)}</strong>
+        </div>
       </div>
 
       <div class="sticky-target-box">

@@ -6823,3 +6823,180 @@ body.is-home .brand-btn {
   }
 }
 
+/* ==========================================================================
+   V12: 7 LIVE 3D SPECIALISTS IN RIGHT STAGGERED SQUARES · NO RIGHT BUTTON
+   DUAL MORADIA + INVESTIMENTO SCORES · GLOBAL 100px PILL RADIUS ON ALL BUTTONS
+   ========================================================================== */
+
+/* Global 100px Pill Radius Across ALL Buttons Platform-Wide */
+button,
+.btn-pill,
+.uber-primary-btn,
+.sticky-btn-outline,
+.listing-action-btn,
+.roundtable-submit,
+.roundtable-prompt-chip,
+.header-saved-btn,
+.verdict-conf-btn,
+.filter-chip,
+.minimap-chip,
+.imap-ctrl-btn,
+.tab-pill,
+.today-sheet-close,
+.featured-heart-btn,
+.google-clear-btn,
+.sheet-send-btn,
+.sheet-subtab-btn,
+.sheet-prompt-chip,
+.lifestyle-pref-chip,
+.caco-preset-btn,
+.bank-rate-pill,
+.sistema-btn,
+.jump-disc-btn,
+.quick-compare-btn {
+  border-radius: 100px !important;
+}
+
+/* Right Hero Column: 7 Live 3D Specialist Mascots Distributed Across Staggered Squares */
+.uber-agents-right {
+  height: auto !important;
+  overflow: visible !important;
+  border-radius: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.uber-agents-bento {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: center;
+}
+
+.agent-bento-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.agent-bento-col.is-side {
+  justify-content: center;
+}
+
+.agent-hero-square {
+  aspect-ratio: 1 / 1;
+  background: #fafafa;
+  border: 1px solid #ebebeb;
+  border-radius: 20px;
+  padding: 14px 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.18s ease, background 0.16s ease;
+}
+
+.agent-hero-square:hover {
+  background: #ffffff;
+  border-color: #111111;
+  transform: translateY(-3px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.07);
+}
+
+.agent-hero-square-mascot {
+  width: 74px;
+  height: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.agent-hero-square-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 1px;
+}
+
+.agent-hero-square-meta strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #111111;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.agent-hero-square-meta span {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #6a6a6a;
+  line-height: 1.2;
+}
+
+/* Simultaneous Moradia & Investimento Dual Score Row in Sticky Offer Rail */
+.sticky-dual-scores {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  align-items: center;
+  background: #fafafa;
+  border: 1px solid #ebebeb;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.sticky-dual-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.sticky-dual-item span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6a6a6a;
+}
+
+.sticky-dual-item strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: #111111;
+  font-variant-numeric: tabular-nums;
+}
+
+.sticky-dual-divider {
+  width: 1px;
+  height: 28px;
+  background: #e5e5e5;
+}
+
+@media (max-width: 1020px) {
+  .uber-agents-bento {
+    max-width: 520px;
+    margin: 0 auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .uber-agents-bento {
+    gap: 10px;
+  }
+  .agent-bento-col {
+    gap: 10px;
+  }
+  .agent-hero-square {
+    padding: 10px 6px;
+    border-radius: 16px;
+  }
+  .agent-hero-square-mascot {
+    width: 58px;
+    height: 58px;
+  }
+}
+
+

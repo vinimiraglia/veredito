@@ -26,11 +26,6 @@
         <span class="brand-word">Veredito</span>
       </button>
 
-      <nav class="header-pills glass-pill" aria-label="Perfil de decisão">
-        <button type="button" class="nav-pill is-active" data-goal="moradia">Para Morar</button>
-        <button type="button" class="nav-pill" data-goal="investimento">Para Investir</button>
-      </nav>
-
       <div class="header-right">
         <button type="button" class="header-saved-btn" id="header-saved-btn" title="Imóveis salvos">
           <span class="saved-heart" aria-hidden="true">♡</span>
@@ -45,18 +40,18 @@
     </div>
   </header>
 
-  <!-- HOME VIEW — UBER-STYLE 2-COLUMN SPLIT HERO (FIELDS LEFT · PHOTO MOSAIC RIGHT) + 6 RECOMMENDED CARDS -->
+  <!-- HOME VIEW — UBER-STYLE 2-COLUMN SPLIT HERO (FIELDS LEFT · 7 SPECIALIST 3D SQUARES RIGHT) + 6 RECOMMENDED CARDS -->
   <main id="view-home" class="home-uber-shell">
     <section class="uber-hero-split" aria-label="Analisar anúncio de imóvel">
-      <!-- LEFT COLUMN: Location kicker, bold left-aligned headline, 7 3D specialists, stacked connected fields & primary CTA -->
+      <!-- LEFT COLUMN: Coverage kicker, bold headline, stacked connected fields & primary pill CTA -->
       <div class="uber-hero-left">
         <div class="uber-location-row">
           <span class="uber-loc-pin" aria-hidden="true">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/></svg>
           </span>
-          <span>Brasil · 144 bairros auditados</span>
+          <span>Moradia &amp; Investimento</span>
           <span class="uber-loc-sep">·</span>
-          <span class="uber-loc-muted">7 especialistas 3D</span>
+          <span class="uber-loc-muted">144 bairros auditados</span>
         </div>
 
         <h1 class="uber-hero-title">
@@ -64,17 +59,8 @@
         </h1>
 
         <p class="uber-hero-sub">
-          Cole o link de qualquer anúncio. Nossos 7 especialistas auditam preço justo, caixa real, entorno e quanto negociar.
+          Cole o link de qualquer anúncio. Nossos 7 especialistas analisam o imóvel para <strong>morar e investir</strong> — preço justo, caixa real, entorno e quanto negociar.
         </p>
-
-        <!-- Compact 7 3D Wobnimo Specialists Strip -->
-        <div class="home-dots-crew uber-dots-strip" id="home-dots-crew" aria-label="Nossos 7 agentes especialistas"></div>
-
-        <!-- Goal Pill Switcher (Uber Pickup-style pill) -->
-        <div class="uber-goal-pills" role="group" aria-label="Objetivo da compra">
-          <button type="button" class="uber-goal-pill is-active" data-goal="moradia">Para Morar</button>
-          <button type="button" class="uber-goal-pill" data-goal="investimento">Para Investir</button>
-        </div>
 
         <!-- Uber-style Connected 2-Field Form Stack -->
         <form class="uber-hero-form" id="home-url-form" autocomplete="off">
@@ -124,18 +110,9 @@
         </form>
       </div>
 
-      <!-- RIGHT COLUMN: Uber-style Staggered 2-Column Architectural Photography Mosaic + Frosted Floating Action Bar -->
-      <div class="uber-hero-right" aria-label="Galeria de imóveis auditados">
-        <div class="uber-photo-mosaic" id="home-hero-mosaic"></div>
-        <div class="uber-mosaic-float-bar">
-          <div class="uber-mosaic-float-copy">
-            <strong>Em dúvida entre 2 imóveis?</strong>
-            <span>Os 7 especialistas votam no vencedor</span>
-          </div>
-          <button type="button" class="uber-mosaic-float-btn" id="home-mosaic-compare-btn">
-            Comparar agora
-          </button>
-        </div>
+      <!-- RIGHT COLUMN: 7 Live 3D Specialist Mascots Distributed Across Staggered Squares (No Overlay Button) -->
+      <div class="uber-hero-right uber-agents-right" aria-label="Nossos 7 especialistas 3D">
+        <div class="uber-agents-bento" id="home-dots-crew"></div>
       </div>
     </section>
 
