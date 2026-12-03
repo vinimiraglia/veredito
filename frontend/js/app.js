@@ -97,6 +97,7 @@ const state = {
   minimapSelectedIdx: 0,
   selectedStreetIdx: 0,
   activeStoryId: null,
+  sheetMode: 'analise',
   traceExpanded: false,
   homeBubbleTimer: null,
   itbiCsvRows: [],
@@ -1130,7 +1131,6 @@ function renderFeaturedHomeCards() {
                 <strong>${formatBRL(prop.preco)}</strong>
                 <span>${formatBRL(prop.pm2)}/m²</span>
               </div>
-              <span class="featured-prop-cta">Analisar ›</span>
             </div>
           </div>
         </div>
@@ -1906,19 +1906,28 @@ const TODAY_STORY_META = [
   { id: 'itbi', label: 'Mapa ITBI por Rua', tone: 'card' },
 ];
 
-function openStorySheet(storyId) {
+function openStorySheet(storyId, opts = {}) {
   if (!state.currentEval || !storyId) return;
   state.activeStoryId = storyId;
+  if (opts.mode === 'chat' || opts.mode === 'analise') {
+    state.sheetMode = opts.mode;
+  } else if (!opts.preserveMode) {
+    state.sheetMode = 'analise';
+  }
   const modal = document.getElementById('today-story-modal');
   if (!modal) return;
   renderActiveStorySheet(state.currentEval, { preserveScroll: false });
   modal.hidden = false;
   document.body.style.overflow = 'hidden';
   bindDynamicTabEvents();
+  if (state.sheetMode === 'chat') {
+    setTimeout(() => document.getElementById('sheet-chat-input')?.focus(), 60);
+  }
 }
 
 function closeStorySheet() {
   state.activeStoryId = null;
+  state.sheetMode = 'analise';
   const modal = document.getElementById('today-story-modal');
   if (modal) modal.hidden = true;
   document.body.style.overflow = '';
@@ -1963,7 +1972,7 @@ function renderListingTopBar(ev) {
     <header class="listing-top-bar">
       <div>
         <p class="listing-breadcrumb">
-          ${escapeHtml(formatLocationLine(p))}${p.url ? ` · <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer" style="color:#111111;font-weight:600;">Ver anúncio ↗</a>` : ''}
+          ${escapeHtml(formatLocationLine(p))}${p.url ? ` · <a class="listing-ext-link" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">Ver anúncio ↗</a>` : ''}
         </p>
         <h1 class="listing-main-title">${escapeHtml(cleanPropName)}</h1>
       </div>
@@ -2322,22 +2331,56 @@ function renderAnalysisTopicCards(ev, councilArg) {
 
   const cardsHtml = council.agents
     .map((ag, idx) => {
-      const kbText = ag.knowledgeBase.sources.join(' · ');
-      const subLinksInline =
-        ag.stories.length > 1
-          ? `<div class="agent-inline-tabs">${ag.stories
-              .map(
-                (st) => `<button type="button" class="agent-inline-link" data-open-story="${st.id}">${escapeHtml(st.label)}</button>`
-              )
-              .join('<span class="agent-inline-sep">·</span>')}</div>`
-          : '';
+      const isFlagship = idx === 0;
+      const microViz = renderAgentMicroVisual(ag, ev);
+
+      if (isFlagship) {
+        return `
+          <article class="agent-insight-card agent-card-minimal is-featured-agent" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
+            <div class="agent-featured-left">
+              <div class="agent-card-top">
+                <div class="agent-card-identity">
+                  <div class="agent-mascot-clean">
+                    ${renderDotMascot(ag.mascotId, { size: 58, stance: ag.stance })}
+                  </div>
+                  <div class="agent-id-copy">
+                    <strong>${escapeHtml(ag.name)}</strong>
+                    <span class="agent-id-role">${escapeHtml(ag.role)}</span>
+                  </div>
+                </div>
+                <div class="agent-score-pill ${stanceBadgeClass(ag.stance)}">
+                  <strong>${ag.score.toFixed(1)}</strong>
+                  <span>${escapeHtml(ag.stanceLabel)}</span>
+                </div>
+              </div>
+
+              <p class="agent-opinion-text is-clamped">${escapeHtml(ag.opinion)}</p>
+            </div>
+
+            <div class="agent-featured-right">
+              <div class="agent-metric-minimal">
+                <div>
+                  <span class="agent-metric-label">${escapeHtml(ag.keyMetricLabel)}</span>
+                  <strong class="agent-metric-val">${escapeHtml(ag.keyMetricValue)}</strong>
+                </div>
+                <span class="agent-metric-sub">${escapeHtml(ag.secondaryMeta)}</span>
+              </div>
+              ${microViz}
+              <div class="agent-card-foot">
+                <button type="button" class="agent-foot-chat-btn" data-open-chat="${ag.primaryStory}">Conversar</button>
+                <span class="agent-open-arrow">Abrir análise →</span>
+              </div>
+            </div>
+          </article>
+        `;
+      }
 
       return `
-        <article class="agent-insight-card agent-card-minimal ${idx === 0 ? 'is-featured-agent' : ''}" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
+        <article class="agent-insight-card agent-card-minimal" data-open-story="${ag.primaryStory}" role="button" tabindex="0">
           <div class="agent-card-top">
             <div class="agent-card-identity">
               <div class="agent-mascot-clean">
-                ${renderDotMascot(ag.mascotId, { size: 64, stance: ag.stance })}
+                ${renderDotMascot(ag.mascotId, { size: 52, stance: ag.stance })}
               </div>
               <div class="agent-id-copy">
                 <strong>${escapeHtml(ag.name)}</strong>
@@ -2351,10 +2394,6 @@ function renderAnalysisTopicCards(ev, councilArg) {
             </div>
           </div>
 
-          <p class="agent-opinion-text">${escapeHtml(ag.opinion)}</p>
-
-          ${renderAgentMicroVisual(ag, ev)}
-
           <div class="agent-metric-minimal">
             <div>
               <span class="agent-metric-label">${escapeHtml(ag.keyMetricLabel)}</span>
@@ -2363,11 +2402,13 @@ function renderAnalysisTopicCards(ev, councilArg) {
             <span class="agent-metric-sub">${escapeHtml(ag.secondaryMeta)}</span>
           </div>
 
-          ${subLinksInline}
+          ${microViz}
+
+          <p class="agent-opinion-text is-clamped">${escapeHtml(ag.opinion)}</p>
 
           <div class="agent-card-foot">
-            <span class="agent-kb-line" title="Base de conhecimento do especialista">${escapeHtml(kbText)}</span>
-            <span class="agent-open-arrow">Explorar ›</span>
+            <button type="button" class="agent-foot-chat-btn" data-open-chat="${ag.primaryStory}">Conversar</button>
+            <span class="agent-open-arrow">Abrir análise →</span>
           </div>
         </article>
       `;
@@ -2377,7 +2418,7 @@ function renderAnalysisTopicCards(ev, councilArg) {
   return `
     <div class="pillar-section-label">
       <h2>Parecer dos ${council.agents.length} especialistas</h2>
-      <span>Toque em qualquer especialista para simular, ver o mapa do entorno e conversar com ele</span>
+      <span>Clique em um especialista para simular cenários, ver o mapa ou conversar</span>
     </div>
 
     <div class="agents-insights-grid">
@@ -2398,9 +2439,9 @@ function renderAgentTraceBar(ev, councilArg) {
         <span class="agent-trace-left">
           <span class="trace-ok-dot" aria-hidden="true"></span>
           <strong>7 agentes concluíram a auditoria</strong>
-          <span class="trace-meta">7 fontes consultadas · ${(totalMs / 1000).toFixed(2)}s em paralelo</span>
+          <span class="trace-meta">7 fontes · ${(totalMs / 1000).toFixed(2)}s</span>
         </span>
-        <span class="trace-chevron">${expanded ? 'Ocultar execução ▴' : 'Ver execução ▾'}</span>
+        <span class="trace-chevron">${expanded ? 'Ocultar ▴' : 'Ver execução ▾'}</span>
       </button>
 
       <div class="agent-trace-list" id="agent-trace-list" ${expanded ? '' : 'hidden'}>
@@ -2427,46 +2468,25 @@ function renderCouncilDivergenceCard(ev, councilArg) {
   if (!div) return '';
 
   return `
-    <section class="council-divergence-section" aria-label="Ponto de divergência entre os especialistas">
-      <div class="divergence-head">
-        <div>
-          <span class="sticky-eyebrow-tag">${div.hasTension ? 'Divergência entre os agentes' : 'Alinhamento dos especialistas'}</span>
-          <h3>${escapeHtml(div.headline)}</h3>
+    <section class="council-divergence-bar" aria-label="Ponto de divergência entre os especialistas">
+      <div class="divergence-bar-left">
+        <div class="divergence-avatar-pair" aria-hidden="true">
+          <span class="div-mini-mascot">${renderDotMascot(div.bull.mascotId, { size: 38, stance: div.bull.stance })}</span>
+          <span class="div-mini-mascot is-overlap">${renderDotMascot(div.bear.mascotId, { size: 38, stance: div.bear.stance })}</span>
         </div>
-        <button type="button" class="home-rec-pill is-active" id="btn-debate-divergence" data-divergence-q="${escapeHtml(div.debateQuestion)}">
-          Pedir para debaterem →
-        </button>
-      </div>
-
-      <div class="divergence-grid">
-        <div class="divergence-side is-bull">
-          <div class="divergence-agent-head">
-            ${renderDotMascot(div.bull.mascotId, { size: 46, stance: div.bull.stance })}
-            <div>
-              <strong>${escapeHtml(div.bull.name)} · ${escapeHtml(div.bull.shortRole)}</strong>
-              <span class="agent-score-pill ${stanceBadgeClass(div.bull.stance)}" style="padding:1px 8px;font-size:11px;">
-                <strong>${div.bull.score.toFixed(1)}</strong> ${escapeHtml(div.bull.stanceLabel)}
-              </span>
-            </div>
+        <div class="divergence-bar-copy">
+          <div class="divergence-bar-meta">
+            <span class="divergence-bar-tag">${div.hasTension ? 'Divergência no conselho' : 'Conselho alinhado'}</span>
+            <span class="divergence-bar-vs">
+              ${escapeHtml(div.bull.name)} <b>${div.bull.score.toFixed(1)}</b> vs ${escapeHtml(div.bear.name)} <b>${div.bear.score.toFixed(1)}</b>
+            </span>
           </div>
-          <p>${escapeHtml(div.bull.opinion)}</p>
-        </div>
-
-        <div class="divergence-vs" aria-hidden="true">vs</div>
-
-        <div class="divergence-side is-bear">
-          <div class="divergence-agent-head">
-            ${renderDotMascot(div.bear.mascotId, { size: 46, stance: div.bear.stance })}
-            <div>
-              <strong>${escapeHtml(div.bear.name)} · ${escapeHtml(div.bear.shortRole)}</strong>
-              <span class="agent-score-pill ${stanceBadgeClass(div.bear.stance)}" style="padding:1px 8px;font-size:11px;">
-                <strong>${div.bear.score.toFixed(1)}</strong> ${escapeHtml(div.bear.stanceLabel)}
-              </span>
-            </div>
-          </div>
-          <p>${escapeHtml(div.bear.opinion)}</p>
+          <p class="divergence-bar-line">${escapeHtml(div.headline)}</p>
         </div>
       </div>
+      <button type="button" class="divergence-debate-btn" id="btn-debate-divergence" data-divergence-q="${escapeHtml(div.debateQuestion)}">
+        Debater →
+      </button>
     </section>
   `;
 }
@@ -2526,23 +2546,22 @@ function renderRoundtableCard(ev) {
   const key = propertyStorageKey(ev.property);
   const savedRt = state.roundtableByProp[key] || null;
   const memItems = getMemorySummaryItems();
-  const commandPrompts = [
-    'Caco, simula com 30% de entrada',
-    'Nina, tenho pet e vou à academia',
-    `Júlia, monta proposta com -12%`,
-    ...ROUNDTABLE_PROMPTS.slice(0, 2),
+  const quickChips = [
+    { label: '⚡ Caco: 30% entrada', prompt: 'Caco, simula com 30% de entrada', cmd: true },
+    { label: '⚡ Nina: pet e academia', prompt: 'Nina, tenho pet e vou à academia', cmd: true },
+    { label: 'Vale alugar no Airbnb?', prompt: 'Vale mais alugar mensal ou no Airbnb?', cmd: false },
   ];
 
   return `
     <section class="roundtable-slim-section" id="roundtable-section" aria-label="Comando e Mesa Redonda dos 7 Especialistas">
       <div class="roundtable-slim-head">
-        <div>
+        <div class="roundtable-head-left">
           <strong>Comande ou pergunte aos 7 agentes</strong>
           ${memItems.length
-            ? `<button type="button" class="inline-memory-chip" id="btn-open-memory-inline">● Memória ativa: ${escapeHtml(memItems.slice(0, 3).join(' · '))}</button>`
-            : `<button type="button" class="inline-memory-chip is-empty" id="btn-open-memory-inline">+ Configurar memória dos agentes</button>`}
+            ? `<button type="button" class="inline-memory-chip" id="btn-open-memory-inline">● ${escapeHtml(memItems.slice(0, 2).join(' · '))}</button>`
+            : `<button type="button" class="inline-memory-chip is-empty" id="btn-open-memory-inline">+ Memória</button>`}
         </div>
-        <span class="roundtable-status" id="roundtable-status">${savedRt ? (savedRt.toolAction ? `✓ ${savedRt.toolAction.agentName} executou ação` : `${savedRt.turns.length} especialistas debateram`) : 'Agentes prontos'}</span>
+        <span class="roundtable-status" id="roundtable-status">${savedRt ? (savedRt.toolAction ? `✓ ${savedRt.toolAction.agentName} executou ação` : `${savedRt.turns.length} especialistas debateram`) : 'Prontos'}</span>
       </div>
 
       <form class="roundtable-form" id="roundtable-form" autocomplete="off">
@@ -2550,15 +2569,15 @@ function renderRoundtableCard(ev) {
           type="text"
           id="roundtable-input"
           class="roundtable-input"
-          placeholder='Ex.: "Caco, simula 30% de entrada", "Nina, tenho pet" ou "Vale alugar no Airbnb?"'
+          placeholder='Ex.: "Caco, simula 30% de entrada", "Nina, tenho pet" ou "Vale alugar?"'
           aria-label="Comandar ou perguntar para os 7 especialistas"
         />
         <button type="submit" class="roundtable-submit" id="roundtable-submit">Executar →</button>
       </form>
 
       <div class="roundtable-prompts">
-        ${commandPrompts.map(
-          (q, idx) => `<button type="button" class="roundtable-prompt-chip ${idx < 3 ? 'is-command-chip' : ''}" data-roundtable-prompt="${escapeHtml(q)}">${idx < 3 ? '⚡ ' : ''}${escapeHtml(q)}</button>`
+        ${quickChips.map(
+          (c) => `<button type="button" class="roundtable-prompt-chip ${c.cmd ? 'is-command-chip' : ''}" data-roundtable-prompt="${escapeHtml(c.prompt)}">${escapeHtml(c.label)}</button>`
         ).join('')}
       </div>
 
@@ -2581,7 +2600,9 @@ function renderSheetChatMessages(messages, agentName) {
         return `<div class="sheet-msg is-user"><div class="sheet-msg-bubble">${escapeHtml(m.content)}</div></div>`;
       }
       const engineBadge =
-        m.engine === 'openai'
+        m.engine === 'tool_action'
+          ? 'Ação executada'
+          : m.engine === 'openai'
           ? 'OpenAI + Base auditada'
           : m.engine === 'gemini'
           ? 'Gemini + Base auditada'
@@ -2600,9 +2621,9 @@ function renderSheetChatMessages(messages, agentName) {
 
 function renderActiveStorySheet(ev, opts = {}) {
   const slot = document.getElementById('today-story-content');
-  const panel = document.getElementById('today-story-panel');
+  const scrollWrap = document.querySelector('#today-story-panel .drawer-scroll-body');
   if (!slot || !ev || !state.activeStoryId) return;
-  const prevScroll = opts.preserveScroll && panel ? panel.scrollTop : 0;
+  const prevScroll = opts.preserveScroll && scrollWrap ? scrollWrap.scrollTop : 0;
 
   const idx = TODAY_STORY_META.findIndex((s) => s.id === state.activeStoryId);
   const meta = TODAY_STORY_META[idx] || TODAY_STORY_META[0];
@@ -2616,6 +2637,7 @@ function renderActiveStorySheet(ev, opts = {}) {
   const chatKey = agentChatKey(ev.property, owner.id);
   const chatMessages = state.agentChats[chatKey] || [];
   const quickPrompts = getSpecialistPrompts(owner.id, ev);
+  const mode = state.sheetMode === 'chat' ? 'chat' : 'analise';
 
   const subTabsHtml =
     owner.stories.length > 1
@@ -2634,40 +2656,42 @@ function renderActiveStorySheet(ev, opts = {}) {
       `
       : '';
 
-  slot.innerHTML = `
-    <div class="openai-sheet-banner">
-      <div class="sheet-agent-header">
-        <div class="sheet-agent-mascot" id="sheet-mascot-wrap" data-agent-id="${owner.id}" data-base-stance="${owner.stance}">
-          ${renderDotMascot(owner.mascotId, { size: 92, stance: owner.stance, interactive: true })}
-        </div>
-        <div class="sheet-agent-meta">
-          <div class="sheet-agent-title-row">
-            <strong>${escapeHtml(owner.name)} · ${escapeHtml(owner.role)}</strong>
-            <span class="agent-score-pill ${stanceBadgeClass(owner.stance)}" style="padding:3px 10px;">
-              <strong>${owner.score.toFixed(1)}</strong>
-              <span>${escapeHtml(owner.stanceLabel)}</span>
-            </span>
-          </div>
-          <div class="sheet-kb-chips">
-            <span class="sheet-kb-label">Base de conhecimento:</span>
-            ${owner.knowledgeBase.sources.map((src) => `<span class="sheet-kb-chip">${escapeHtml(src)}</span>`).join('')}
-          </div>
+  const analysisPaneHtml = `
+    <div class="drawer-analysis-pane">
+      <div class="drawer-analysis-intro">
+        <h2 class="today-story-title drawer-story-title" id="today-sheet-title">${detail.titleHtml}</h2>
+        <p class="sheet-agent-quote">“${escapeHtml(owner.opinion)}”</p>
+        ${subTabsHtml}
+        <div class="sheet-kb-chips">
+          <span class="sheet-kb-label">Fontes:</span>
+          ${owner.knowledgeBase.sources.map((src) => `<span class="sheet-kb-chip">${escapeHtml(src)}</span>`).join('')}
         </div>
       </div>
 
-      <h2 class="today-story-title today-story-title-lg" id="today-sheet-title" style="margin-top:14px;">${detail.titleHtml}</h2>
-      <p class="sheet-agent-quote">“${escapeHtml(owner.opinion)}”</p>
-      ${subTabsHtml}
+      <div class="today-sheet-body">
+        ${detail.bodyHtml}
+      </div>
+    </div>
+  `;
 
-      <!-- LIVE GROUNDED CHAT WITH THIS 3D SPECIALIST -->
-      <section class="sheet-chat-dock" aria-label="Conversar com ${escapeHtml(owner.name)}">
-        <div class="sheet-chat-head">
-          <strong>Perguntar para ${escapeHtml(owner.name)}</strong>
-          <span class="sheet-chat-status" id="sheet-chat-status">Base auditada ativa</span>
+  const chatPaneHtml = `
+    <div class="drawer-chat-workspace" aria-label="Conversar com ${escapeHtml(owner.name)}">
+      <div class="drawer-chat-intro-card">
+        <h2 class="drawer-chat-heading" id="today-sheet-title">Conversar com ${escapeHtml(owner.name)}</h2>
+        <p class="drawer-chat-sub">${escapeHtml(owner.opinion)}</p>
+        <div class="sheet-kb-chips">
+          <span class="sheet-kb-label">Base ativa:</span>
+          ${owner.knowledgeBase.sources.map((src) => `<span class="sheet-kb-chip">${escapeHtml(src)}</span>`).join('')}
         </div>
+      </div>
 
-        <div class="sheet-chat-thread" id="sheet-chat-thread" ${chatMessages.length ? '' : 'hidden'}>
-          ${renderSheetChatMessages(chatMessages, owner.name)}
+      <div class="sheet-chat-thread drawer-chat-thread" id="sheet-chat-thread" ${chatMessages.length ? '' : 'hidden'}>
+        ${renderSheetChatMessages(chatMessages, owner.name)}
+      </div>
+
+      <div class="drawer-chat-composer">
+        <div class="drawer-chat-status-row">
+          <span class="sheet-chat-status" id="sheet-chat-status">Base auditada ativa · responde e simula cenários</span>
         </div>
 
         <div class="sheet-chat-prompts" id="sheet-chat-prompts">
@@ -2687,28 +2711,70 @@ function renderActiveStorySheet(ev, opts = {}) {
             type="text"
             id="sheet-chat-input"
             class="sheet-chat-input"
-            placeholder="Tire uma dúvida sobre ${escapeHtml(owner.role.toLowerCase())} deste imóvel..."
+            placeholder="Pergunte ou comande ${escapeHtml(owner.name)} sobre este imóvel..."
             aria-label="Perguntar para ${escapeHtml(owner.name)}"
           />
           <button type="submit" class="sheet-chat-send" id="sheet-chat-send" aria-label="Enviar pergunta">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
           </button>
         </form>
-      </section>
+      </div>
+    </div>
+  `;
+
+  slot.innerHTML = `
+    <div class="drawer-sticky-head">
+      <div class="drawer-agent-row">
+        <div class="sheet-agent-mascot" id="sheet-mascot-wrap" data-agent-id="${owner.id}" data-base-stance="${owner.stance}">
+          ${renderDotMascot(owner.mascotId, { size: 58, stance: owner.stance, interactive: true })}
+        </div>
+        <div class="drawer-agent-ident">
+          <div class="drawer-agent-name-row">
+            <strong>${escapeHtml(owner.name)}</strong>
+            <span class="drawer-agent-role">· ${escapeHtml(owner.role)}</span>
+          </div>
+          <span class="agent-score-pill ${stanceBadgeClass(owner.stance)}">
+            <strong>${owner.score.toFixed(1)}</strong>
+            <span>${escapeHtml(owner.stanceLabel)}</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="drawer-mode-tabs" role="tablist" aria-label="Alternar entre análise e conversa">
+        <button
+          type="button"
+          class="drawer-mode-tab ${mode === 'analise' ? 'is-active' : ''}"
+          data-sheet-mode="analise"
+          role="tab"
+          aria-selected="${mode === 'analise'}"
+        >
+          Análise &amp; Simulador
+        </button>
+        <button
+          type="button"
+          class="drawer-mode-tab ${mode === 'chat' ? 'is-active' : ''}"
+          data-sheet-mode="chat"
+          role="tab"
+          aria-selected="${mode === 'chat'}"
+        >
+          Conversar com ${escapeHtml(owner.name)}${chatMessages.length ? ` <span class="drawer-tab-count">${chatMessages.length}</span>` : ''}
+        </button>
+      </div>
     </div>
 
-    <div class="today-sheet-body">
-      ${detail.bodyHtml}
+    <div class="drawer-scroll-body">
+      ${mode === 'chat' ? chatPaneHtml : analysisPaneHtml}
     </div>
 
     <div class="today-sheet-nav">
       ${prevMeta ? `<button type="button" class="today-sheet-nav-btn" data-sheet-nav="${prevMeta.id}">← ${escapeHtml(prevMeta.label)}</button>` : '<span></span>'}
-      <span style="font-size:12px;color:var(--muted-fg);font-weight:600;">${idx + 1} de ${TODAY_STORY_META.length}</span>
+      <span class="drawer-nav-counter">${idx + 1} de ${TODAY_STORY_META.length}</span>
       ${nextMeta ? `<button type="button" class="today-sheet-nav-btn" data-sheet-nav="${nextMeta.id}">${escapeHtml(nextMeta.label)} →</button>` : '<span></span>'}
     </div>
   `;
 
-  if (panel) panel.scrollTop = prevScroll;
+  const nextScrollWrap = slot.querySelector('.drawer-scroll-body');
+  if (nextScrollWrap) nextScrollWrap.scrollTop = prevScroll;
 }
 
 function buildStorySheetParts(storyId, ev) {
@@ -3717,36 +3783,59 @@ function bindDynamicTabEvents() {
       if (listEl) listEl.hidden = !state.traceExpanded;
       if (shell) shell.classList.toggle('is-open', state.traceExpanded);
       traceToggleBtn.setAttribute('aria-expanded', String(state.traceExpanded));
-      if (chev) chev.textContent = state.traceExpanded ? 'Ocultar execução ▴' : 'Ver execução ▾';
+      if (chev) chev.textContent = state.traceExpanded ? 'Ocultar ▴' : 'Ver execução ▾';
     };
   }
   const inlineMemBtn = document.getElementById('btn-open-memory-inline');
   if (inlineMemBtn) inlineMemBtn.onclick = openMemoryModal;
 
-  // iOS App Store "Hoje" Expandable Story Cards & List Rows
+  // Specialist Cards — open drawer in Análise mode
   document.querySelectorAll('[data-open-story]').forEach((card) => {
     const storyId = card.getAttribute('data-open-story');
     if (!storyId) return;
     card.onclick = (e) => {
       const interactive = e.target.closest('button, a, input, label, select, textarea');
       if (interactive && interactive !== card) return;
-      openStorySheet(storyId);
+      openStorySheet(storyId, { mode: 'analise' });
     };
     if (card.tagName !== 'BUTTON') {
       card.onkeydown = (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          openStorySheet(storyId);
+          openStorySheet(storyId, { mode: 'analise' });
         }
       };
     }
   });
 
-  // Story Sheet prev/next chapter navigation
+  // Direct "Conversar" pill on specialist cards — open drawer directly in Chat tab
+  document.querySelectorAll('[data-open-chat]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const storyId = btn.getAttribute('data-open-chat');
+      if (storyId) openStorySheet(storyId, { mode: 'chat' });
+    };
+  });
+
+  // Story Sheet prev/next chapter navigation & sub-topic pills
   document.querySelectorAll('[data-sheet-nav]').forEach((btn) => {
     btn.onclick = () => {
       const targetId = btn.getAttribute('data-sheet-nav');
-      if (targetId) openStorySheet(targetId);
+      if (targetId) openStorySheet(targetId, { mode: 'analise' });
+    };
+  });
+
+  // Right-Hand Slide-Over Drawer 2-tab switcher (Análise & Simulador | Conversar)
+  document.querySelectorAll('[data-sheet-mode]').forEach((tabBtn) => {
+    tabBtn.onclick = () => {
+      const nextMode = tabBtn.getAttribute('data-sheet-mode');
+      if (!nextMode || nextMode === state.sheetMode) return;
+      state.sheetMode = nextMode === 'chat' ? 'chat' : 'analise';
+      renderActiveStorySheet(ev, { preserveScroll: false });
+      bindDynamicTabEvents();
+      if (state.sheetMode === 'chat') {
+        setTimeout(() => document.getElementById('sheet-chat-input')?.focus(), 40);
+      }
     };
   });
 
