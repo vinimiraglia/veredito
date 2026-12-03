@@ -37,6 +37,11 @@ import {
   askCouncilRoundtable,
   ROUNDTABLE_PROMPTS,
 } from './engine/agentChat.js';
+import {
+  buildAgentExecutionTrace,
+  findCouncilDivergence,
+  parseAgentActionCommand,
+} from './engine/agentOrchestrator.js';
 import { renderDotMascot, stanceToWobnimoState } from './components/mascots.js';
 import {
   renderFairPriceGauge,
@@ -92,6 +97,8 @@ const state = {
   minimapSelectedIdx: 0,
   selectedStreetIdx: 0,
   activeStoryId: null,
+  traceExpanded: false,
+  homeBubbleTimer: null,
   itbiCsvRows: [],
   pasteVisualTags: new Set(),
   pastePhotos: [],
@@ -200,6 +207,7 @@ function init() {
 
   bindGlobalEvents();
   syncSavedBadge();
+  syncMemoryBadge();
   renderHomeDotsCrew();
   renderHomeHeroMosaic();
   renderFeaturedHomeCards();
@@ -345,13 +353,18 @@ function bindGlobalEvents() {
     const cepDigits = cleanCep(val);
     if (cepDigits) {
       const hit = resolveCepOffline(cepDigits);
-      portalPill.textContent = hit ? `CEP · ${hit.neighborhood.name}` : `CEP ${formatCep(cepDigits)}`;
+      const lbl = hit ? `CEP · ${hit.neighborhood.name}` : `CEP ${formatCep(cepDigits)}`;
+      portalPill.textContent = lbl;
       portalPill.hidden = false;
+      setHomeAgentBubbleReaction(`7 agentes prontos · auditoria para ${hit ? hit.neighborhood.name : formatCep(cepDigits)} armada`);
     } else if (val.length > 6) {
-      portalPill.textContent = detectPortal(val).source;
+      const src = detectPortal(val).source;
+      portalPill.textContent = src;
       portalPill.hidden = false;
+      setHomeAgentBubbleReaction(`7 agentes prontos · auditoria ${src} armada`);
     } else {
       portalPill.hidden = true;
+      setHomeAgentBubbleReaction(null);
     }
   });
 
@@ -363,6 +376,7 @@ function bindGlobalEvents() {
     if (portalPill) portalPill.hidden = true;
     clearUrlBtn.hidden = true;
     setHomeMascotsState('idle');
+    setHomeAgentBubbleReaction(null);
   });
 
   document.getElementById('home-url-form')?.addEventListener('submit', async (e) => {
@@ -497,12 +511,147 @@ function bindGlobalEvents() {
     openProperty(state.compareList[0], { instant: true, tab: 'comparar' });
     showToast(`Comparando ${state.compareList.length} imóveis salvos com os 7 especialistas.`);
   });
+  // Shared Agent Memory Modal
+  document.getElementById('header-memory-btn')?.addEventListener('click', openMemoryModal);
+  document.getElementById('close-memory-modal')?.addEventListener('click', closeMemoryModal);
+  document.getElementById('agent-memory-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'agent-memory-modal') closeMemoryModal();
+  });
+  document.querySelectorAll('[data-mem-pref]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      chip.classList.toggle('is-active');
+    });
+  });
+  document.getElementById('agent-memory-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const renda = Math.max(0, Number(document.getElementById('mem-renda')?.value) || 0);
+    const caixa = Math.max(0, Number(document.getElementById('mem-caixa')?.value) || 0);
+    const entradaPct = Math.min(80, Math.max(10, Number(document.getElementById('mem-entrada')?.value) || 20));
+    const sistema = document.getElementById('mem-sistema')?.value === 'price' ? 'price' : 'sac';
+
+    state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: renda, caixaDisponivel: caixa };
+    state.finOptions.entradaPct = entradaPct;
+    state.finOptions.sistema = sistema;
+
+    const nextPrefs = {};
+    document.querySelectorAll('[data-mem-pref]').forEach((chip) => {
+      const k = chip.getAttribute('data-mem-pref');
+      if (k && chip.classList.contains('is-active')) nextPrefs[k] = true;
+    });
+    state.lifestylePrefs = nextPrefs;
+
+    saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    saveJSON(STORAGE_KEYS.lifestyle, state.lifestylePrefs);
+    syncMemoryBadge();
+    closeMemoryModal();
+    if (state.view === 'result' && state.currentProperty) recomputeAndRenderResult();
+    else renderFeaturedHomeCards();
+    showToast('Memória salva! Os 7 agentes agora personalizam todas as análises.');
+  });
+  document.getElementById('btn-clear-memory')?.addEventListener('click', () => {
+    state.buyerBudget = { rendaFamiliarMes: 0, caixaDisponivel: 0, limiteRendaPct: 30 };
+    state.lifestylePrefs = {};
+    state.finOptions.entradaPct = 20;
+    state.finOptions.sistema = 'sac';
+    saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    saveJSON(STORAGE_KEYS.lifestyle, state.lifestylePrefs);
+    syncMemoryBadge();
+    closeMemoryModal();
+    if (state.view === 'result' && state.currentProperty) recomputeAndRenderResult();
+    else renderFeaturedHomeCards();
+    showToast('Memória dos agentes limpa.');
+  });
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       const savedModal = document.getElementById('saved-drawer-modal');
       if (savedModal && !savedModal.hidden) closeSavedDrawer();
+      const memModal = document.getElementById('agent-memory-modal');
+      if (memModal && !memModal.hidden) closeMemoryModal();
     }
   });
+}
+
+function getMemorySummaryItems() {
+  const items = [];
+  if (state.buyerBudget.rendaFamiliarMes > 0) items.push(`Renda ${formatShortBRL(state.buyerBudget.rendaFamiliarMes)}/mês`);
+  if (state.buyerBudget.caixaDisponivel > 0) items.push(`Caixa ${formatShortBRL(state.buyerBudget.caixaDisponivel)}`);
+  if (state.finOptions.entradaPct && state.finOptions.entradaPct !== 20) items.push(`Entrada ${state.finOptions.entradaPct}%`);
+  if (state.finOptions.sistema === 'price') items.push('Price');
+  const prefNames = { filhos: 'Filhos', pet: 'Pet', academia: 'Academia', metro: 'Metrô', homeOffice: 'Home office' };
+  Object.entries(state.lifestylePrefs || {}).forEach(([k, v]) => {
+    if (v && prefNames[k]) items.push(prefNames[k]);
+  });
+  return items;
+}
+
+function syncMemoryBadge() {
+  const btn = document.getElementById('header-memory-btn');
+  const badge = document.getElementById('memory-count-badge');
+  const count = getMemorySummaryItems().length;
+  if (btn) btn.classList.toggle('is-memory-active', count > 0);
+  if (badge) {
+    badge.textContent = String(count);
+    badge.hidden = count === 0;
+  }
+}
+
+function openMemoryModal() {
+  const modal = document.getElementById('agent-memory-modal');
+  if (!modal) return;
+  const rendaEl = document.getElementById('mem-renda');
+  const caixaEl = document.getElementById('mem-caixa');
+  const entEl = document.getElementById('mem-entrada');
+  const sisEl = document.getElementById('mem-sistema');
+  if (rendaEl) rendaEl.value = state.buyerBudget.rendaFamiliarMes || '';
+  if (caixaEl) caixaEl.value = state.buyerBudget.caixaDisponivel || '';
+  if (entEl) entEl.value = String(state.finOptions.entradaPct || 20);
+  if (sisEl) sisEl.value = state.finOptions.sistema || 'sac';
+  document.querySelectorAll('[data-mem-pref]').forEach((chip) => {
+    const k = chip.getAttribute('data-mem-pref');
+    chip.classList.toggle('is-active', Boolean(k && state.lifestylePrefs?.[k]));
+  });
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closeMemoryModal() {
+  const modal = document.getElementById('agent-memory-modal');
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.style.overflow = '';
+}
+
+function executeAgentToolCommand(cmd) {
+  if (!cmd || !cmd.ok) return null;
+  if (cmd.finPatch) {
+    state.finOptions = { ...state.finOptions, ...cmd.finPatch };
+  }
+  if (cmd.budgetPatch) {
+    state.buyerBudget = { ...state.buyerBudget, ...cmd.budgetPatch };
+    saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+  }
+  if (cmd.lifestylePatch) {
+    state.lifestylePrefs = { ...state.lifestylePrefs, ...cmd.lifestylePatch };
+    saveJSON(STORAGE_KEYS.lifestyle, state.lifestylePrefs);
+  }
+  if (cmd.offerPatch) {
+    state.offerDiscountPct = cmd.offerPatch.discountPct;
+  }
+  syncMemoryBadge();
+
+  if (state.currentProperty) {
+    state.currentEval = evaluateProperty(state.currentProperty, {
+      goal: state.goal,
+      ...state.finOptions,
+      macro: state.macro,
+      priceHistory: state.currentProperty.qa?.priceHistory || null,
+      buyerBudget: state.buyerBudget,
+      lifestylePrefs: state.lifestylePrefs,
+    });
+  }
+  showToast(`✓ ${cmd.agentName} executou: ${cmd.toolName}`);
+  return state.currentEval;
 }
 
 function shareCurrentAnalysis() {
@@ -771,6 +920,31 @@ function setHomeMascotsState(nextState) {
   });
 }
 
+const HOME_AGENT_LIVE_LINES = [
+  { id: 'val', name: 'Val', text: 'Audito escrituras reais e preço justo por rua.' },
+  { id: 'nina', name: 'Nina', text: 'Mapeio academias, parques, escolas e metrô a pé.' },
+  { id: 'caco', name: 'Caco', text: 'Calculo caixa na escritura, CET real e FGTS.' },
+  { id: 'julia', name: 'Júlia', text: 'Calculo quanto negociar e monto sua proposta.' },
+  { id: 'bia', name: 'Bia', text: 'Estimo obra por cômodo e risco da construtora.' },
+  { id: 'leo', name: 'Léo', text: 'Checo alvarás em 300m, ruído e segurança.' },
+  { id: 'rafa', name: 'Rafa', text: 'Comparo yield pós-IR (PF vs PJ) e Airbnb.' },
+];
+
+let homeBubbleOverride = null;
+function setHomeAgentBubbleReaction(customText) {
+  homeBubbleOverride = customText || null;
+  const bubble = document.getElementById('home-agent-bubble');
+  if (!bubble) return;
+  if (homeBubbleOverride) {
+    bubble.innerHTML = `<span class="live-pulse-dot" aria-hidden="true"></span><strong>Conselho ativo</strong> · ${escapeHtml(homeBubbleOverride)}`;
+    bubble.classList.add('is-armed');
+  } else {
+    bubble.classList.remove('is-armed');
+    const first = HOME_AGENT_LIVE_LINES[0];
+    bubble.innerHTML = `<span class="live-pulse-dot" aria-hidden="true"></span><strong>${first.name}</strong> · ${escapeHtml(first.text)}`;
+  }
+}
+
 function renderHomeDotsCrew() {
   const crew = document.getElementById('home-dots-crew');
   if (!crew) return;
@@ -793,8 +967,12 @@ function renderHomeDotsCrew() {
     `;
   };
 
+  const first = HOME_AGENT_LIVE_LINES[0];
   crew.innerHTML = `
     <div class="agent-huddle-stage">
+      <div class="agent-live-bubble" id="home-agent-bubble" aria-live="polite">
+        <span class="live-pulse-dot" aria-hidden="true"></span><strong>${first.name}</strong> · ${escapeHtml(first.text)}
+      </div>
       <div class="agent-huddle-row is-back">
         ${backRow.map((i) => renderMember(i, 108)).join('')}
       </div>
@@ -805,14 +983,45 @@ function renderHomeDotsCrew() {
     </div>
   `;
 
+  const activateSpot = (agentId, lineObj) => {
+    const bubble = document.getElementById('home-agent-bubble');
+    if (bubble && !homeBubbleOverride && lineObj) {
+      bubble.innerHTML = `<span class="live-pulse-dot" aria-hidden="true"></span><strong>${lineObj.name}</strong> · ${escapeHtml(lineObj.text)}`;
+    }
+    crew.querySelectorAll('.agent-huddle-item').forEach((el) => {
+      const isMe = el.getAttribute('data-hero-agent') === agentId;
+      el.classList.toggle('is-speaking-home', isMe);
+      const wob = el.querySelector('wobnimo-mascot');
+      if (wob && !homeBubbleOverride) {
+        wob.setAttribute('state', isMe ? 'speaking' : 'idle');
+      }
+    });
+  };
+
   crew.querySelectorAll('.agent-huddle-item').forEach((item) => {
     item.addEventListener('click', () => {
+      const agId = item.getAttribute('data-hero-agent');
+      const line = HOME_AGENT_LIVE_LINES.find((l) => l.id === agId);
       const wob = item.querySelector('wobnimo-mascot');
-      if (!wob) return;
-      wob.setAttribute('state', 'happy');
-      setTimeout(() => wob.setAttribute('state', 'idle'), 1400);
+      if (line) {
+        homeBubbleOverride = null;
+        activateSpot(agId, line);
+      }
+      if (wob) {
+        wob.setAttribute('state', 'happy');
+        setTimeout(() => wob.setAttribute('state', 'idle'), 1400);
+      }
     });
   });
+
+  if (state.homeBubbleTimer) clearInterval(state.homeBubbleTimer);
+  let cycleIdx = 0;
+  state.homeBubbleTimer = setInterval(() => {
+    if (state.view !== 'home' || homeBubbleOverride) return;
+    cycleIdx = (cycleIdx + 1) % HOME_AGENT_LIVE_LINES.length;
+    const next = HOME_AGENT_LIVE_LINES[cycleIdx];
+    activateSpot(next.id, next);
+  }, 3800);
 }
 
 function renderHomeHeroMosaic() {
@@ -1657,7 +1866,9 @@ function renderResultBody() {
       ${coverHtml}
       <div class="result-editorial-layout">
         <div class="result-main-col">
+          ${renderAgentTraceBar(ev, council)}
           ${renderEditorialVerdict(ev, council)}
+          ${renderCouncilDivergenceCard(ev, council)}
           ${renderRoundtableCard(ev)}
           ${renderAnalysisTopicCards(ev, council)}
         </div>
@@ -2177,10 +2388,110 @@ function renderAnalysisTopicCards(ev, councilArg) {
   `;
 }
 
+function renderAgentTraceBar(ev, councilArg) {
+  const council = councilArg || evaluateAgentCouncil(ev);
+  const steps = buildAgentExecutionTrace(ev, council);
+  const totalMs = steps.reduce((s, x) => Math.max(s, x.durationMs), 180);
+  const expanded = Boolean(state.traceExpanded);
+
+  return `
+    <section class="agent-trace-shell ${expanded ? 'is-open' : ''}" aria-label="Raciocínio e ferramentas executadas pelos 7 agentes">
+      <button type="button" class="agent-trace-toggle" id="btn-toggle-trace" aria-expanded="${expanded}">
+        <span class="agent-trace-left">
+          <span class="trace-ok-dot" aria-hidden="true"></span>
+          <strong>7 agentes concluíram a auditoria</strong>
+          <span class="trace-meta">7 fontes consultadas · ${(totalMs / 1000).toFixed(2)}s em paralelo</span>
+        </span>
+        <span class="trace-chevron">${expanded ? 'Ocultar execução ▴' : 'Ver execução ▾'}</span>
+      </button>
+
+      <div class="agent-trace-list" id="agent-trace-list" ${expanded ? '' : 'hidden'}>
+        ${steps
+          .map(
+            (st) => `
+          <div class="agent-trace-row">
+            <span class="trace-agent-pill">${escapeHtml(st.name)}</span>
+            <code class="trace-tool-code">${escapeHtml(st.tool)}()</code>
+            <span class="trace-finding">${escapeHtml(st.result)}</span>
+            <span class="trace-ms">✓ ${st.durationMs}ms</span>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderCouncilDivergenceCard(ev, councilArg) {
+  const council = councilArg || evaluateAgentCouncil(ev);
+  const div = findCouncilDivergence(council, ev);
+  if (!div) return '';
+
+  return `
+    <section class="council-divergence-section" aria-label="Ponto de divergência entre os especialistas">
+      <div class="divergence-head">
+        <div>
+          <span class="sticky-eyebrow-tag">${div.hasTension ? 'Divergência entre os agentes' : 'Alinhamento dos especialistas'}</span>
+          <h3>${escapeHtml(div.headline)}</h3>
+        </div>
+        <button type="button" class="home-rec-pill is-active" id="btn-debate-divergence" data-divergence-q="${escapeHtml(div.debateQuestion)}">
+          Pedir para debaterem →
+        </button>
+      </div>
+
+      <div class="divergence-grid">
+        <div class="divergence-side is-bull">
+          <div class="divergence-agent-head">
+            ${renderDotMascot(div.bull.mascotId, { size: 46, stance: div.bull.stance })}
+            <div>
+              <strong>${escapeHtml(div.bull.name)} · ${escapeHtml(div.bull.shortRole)}</strong>
+              <span class="agent-score-pill ${stanceBadgeClass(div.bull.stance)}" style="padding:1px 8px;font-size:11px;">
+                <strong>${div.bull.score.toFixed(1)}</strong> ${escapeHtml(div.bull.stanceLabel)}
+              </span>
+            </div>
+          </div>
+          <p>${escapeHtml(div.bull.opinion)}</p>
+        </div>
+
+        <div class="divergence-vs" aria-hidden="true">vs</div>
+
+        <div class="divergence-side is-bear">
+          <div class="divergence-agent-head">
+            ${renderDotMascot(div.bear.mascotId, { size: 46, stance: div.bear.stance })}
+            <div>
+              <strong>${escapeHtml(div.bear.name)} · ${escapeHtml(div.bear.shortRole)}</strong>
+              <span class="agent-score-pill ${stanceBadgeClass(div.bear.stance)}" style="padding:1px 8px;font-size:11px;">
+                <strong>${div.bear.score.toFixed(1)}</strong> ${escapeHtml(div.bear.stanceLabel)}
+              </span>
+            </div>
+          </div>
+          <p>${escapeHtml(div.bear.opinion)}</p>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
 function renderRoundtableTurnsHtml(rt) {
-  if (!rt || !Array.isArray(rt.turns) || !rt.turns.length) return '';
+  if (!rt) return '';
+  const toolBanner = rt.toolAction
+    ? `
+      <div class="agent-tool-executed-card">
+        <div class="tool-exec-head">
+          <span class="tool-exec-badge">✓ Ação executada por ${escapeHtml(rt.toolAction.agentName)}</span>
+          <code class="trace-tool-code">${escapeHtml(rt.toolAction.toolName)}()</code>
+        </div>
+        <p>${escapeHtml(rt.toolAction.summary)}</p>
+      </div>
+    `
+    : '';
+  if (!Array.isArray(rt.turns) || !rt.turns.length) {
+    return rt.question ? `<div class="roundtable-question-pill">${escapeHtml(rt.question)}</div>${toolBanner}` : toolBanner;
+  }
   return `
     <div class="roundtable-question-pill">${escapeHtml(rt.question)}</div>
+    ${toolBanner}
     ${rt.turns
       .map(
         (t, idx) => `
@@ -2216,11 +2527,24 @@ function renderRoundtableTurnsHtml(rt) {
 function renderRoundtableCard(ev) {
   const key = propertyStorageKey(ev.property);
   const savedRt = state.roundtableByProp[key] || null;
+  const memItems = getMemorySummaryItems();
+  const commandPrompts = [
+    'Caco, simula com 30% de entrada',
+    'Nina, tenho pet e vou à academia',
+    `Júlia, monta proposta com -12%`,
+    ...ROUNDTABLE_PROMPTS.slice(0, 2),
+  ];
+
   return `
-    <section class="roundtable-slim-section" aria-label="Mesa Redonda dos 7 Especialistas">
+    <section class="roundtable-slim-section" id="roundtable-section" aria-label="Comando e Mesa Redonda dos 7 Especialistas">
       <div class="roundtable-slim-head">
-        <strong>Pergunte aos 7 especialistas</strong>
-        <span class="roundtable-status" id="roundtable-status">${savedRt ? `${savedRt.turns.length} especialistas debateram` : 'Debate sob demanda'}</span>
+        <div>
+          <strong>Comande ou pergunte aos 7 agentes</strong>
+          ${memItems.length
+            ? `<button type="button" class="inline-memory-chip" id="btn-open-memory-inline">● Memória ativa: ${escapeHtml(memItems.slice(0, 3).join(' · '))}</button>`
+            : `<button type="button" class="inline-memory-chip is-empty" id="btn-open-memory-inline">+ Configurar memória dos agentes</button>`}
+        </div>
+        <span class="roundtable-status" id="roundtable-status">${savedRt ? (savedRt.toolAction ? `✓ ${savedRt.toolAction.agentName} executou ação` : `${savedRt.turns.length} especialistas debateram`) : 'Agentes prontos'}</span>
       </div>
 
       <form class="roundtable-form" id="roundtable-form" autocomplete="off">
@@ -2228,15 +2552,15 @@ function renderRoundtableCard(ev) {
           type="text"
           id="roundtable-input"
           class="roundtable-input"
-          placeholder="Ex.: Vale financiar 80% e alugar no Airbnb? O entorno valoriza?"
-          aria-label="Perguntar para a Mesa Redonda dos 7 especialistas"
+          placeholder='Ex.: "Caco, simula 30% de entrada", "Nina, tenho pet" ou "Vale alugar no Airbnb?"'
+          aria-label="Comandar ou perguntar para os 7 especialistas"
         />
-        <button type="submit" class="roundtable-submit" id="roundtable-submit">Debater →</button>
+        <button type="submit" class="roundtable-submit" id="roundtable-submit">Executar →</button>
       </form>
 
       <div class="roundtable-prompts">
-        ${ROUNDTABLE_PROMPTS.slice(0, 3).map(
-          (q) => `<button type="button" class="roundtable-prompt-chip" data-roundtable-prompt="${escapeHtml(q)}">${escapeHtml(q)}</button>`
+        ${commandPrompts.map(
+          (q, idx) => `<button type="button" class="roundtable-prompt-chip ${idx < 3 ? 'is-command-chip' : ''}" data-roundtable-prompt="${escapeHtml(q)}">${idx < 3 ? '⚡ ' : ''}${escapeHtml(q)}</button>`
         ).join('')}
       </div>
 
@@ -3385,6 +3709,22 @@ function bindDynamicTabEvents() {
   const shareTopBtn = document.getElementById('btn-share-from-header');
   if (shareTopBtn) shareTopBtn.onclick = shareCurrentAnalysis;
 
+  const traceToggleBtn = document.getElementById('btn-toggle-trace');
+  if (traceToggleBtn) {
+    traceToggleBtn.onclick = () => {
+      state.traceExpanded = !state.traceExpanded;
+      const listEl = document.getElementById('agent-trace-list');
+      const shell = traceToggleBtn.closest('.agent-trace-shell');
+      const chev = traceToggleBtn.querySelector('.trace-chevron');
+      if (listEl) listEl.hidden = !state.traceExpanded;
+      if (shell) shell.classList.toggle('is-open', state.traceExpanded);
+      traceToggleBtn.setAttribute('aria-expanded', String(state.traceExpanded));
+      if (chev) chev.textContent = state.traceExpanded ? 'Ocultar execução ▴' : 'Ver execução ▾';
+    };
+  }
+  const inlineMemBtn = document.getElementById('btn-open-memory-inline');
+  if (inlineMemBtn) inlineMemBtn.onclick = openMemoryModal;
+
   // iOS App Store "Hoje" Expandable Story Cards & List Rows
   document.querySelectorAll('[data-open-story]').forEach((card) => {
     const storyId = card.getAttribute('data-open-story');
@@ -3412,7 +3752,7 @@ function bindDynamicTabEvents() {
     };
   });
 
-  // Live Grounded Chat with the active 3D Specialist (Wobnimo listening -> thinking -> speaking)
+  // Live Grounded Chat with the active 3D Specialist (Wobnimo listening -> thinking -> speaking + Tool-Calling)
   const chatForm = document.getElementById('sheet-chat-form');
   const chatInput = document.getElementById('sheet-chat-input');
   const chatThread = document.getElementById('sheet-chat-thread');
@@ -3444,6 +3784,23 @@ function bindDynamicTabEvents() {
 
     if (chatInput) chatInput.value = '';
     if (chatSend) chatSend.disabled = true;
+
+    // Check if the user issued an executable tool command
+    const toolCmd = parseAgentActionCommand(question, ev);
+    if (toolCmd) {
+      executeAgentToolCommand(toolCmd);
+      list.push({
+        role: 'assistant',
+        content: `✓ ${toolCmd.summary}`,
+        engine: 'tool_action',
+        sources: [`${toolCmd.toolName}()`],
+      });
+      state.agentChats[key] = list;
+      recomputeAndRenderResult();
+      setSheetMascotState('happy', `${toolCmd.agentName} executou a simulação!`);
+      return;
+    }
+
     if (chatThread) {
       chatThread.hidden = false;
       chatThread.innerHTML =
@@ -3523,6 +3880,7 @@ function bindDynamicTabEvents() {
     const caixa = Math.max(0, Number(document.getElementById('pocket-caixa')?.value) || 0);
     state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: renda, caixaDisponivel: caixa };
     saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+    syncMemoryBadge();
     recomputeAndRenderResult();
   };
   const pocketRenda = document.getElementById('pocket-renda');
@@ -3534,6 +3892,7 @@ function bindDynamicTabEvents() {
     pocketPreset.onclick = () => {
       state.buyerBudget = { ...state.buyerBudget, rendaFamiliarMes: 22000, caixaDisponivel: 260000 };
       saveJSON(STORAGE_KEYS.budget, state.buyerBudget);
+      syncMemoryBadge();
       recomputeAndRenderResult();
       showToast('Simulação pessoal aplicada (R$ 22k/mês + R$ 260k caixa).');
     };
@@ -3550,7 +3909,7 @@ function bindDynamicTabEvents() {
     };
   }
 
-  // Pillar 2 — Council Roundtable (Mesa Redonda) staggered 3D debate
+  // Pillar 2 — Council Roundtable + Natural-Language UI Tool-Calling
   const rtForm = document.getElementById('roundtable-form');
   const rtInput = document.getElementById('roundtable-input');
   const rtThread = document.getElementById('roundtable-thread');
@@ -3562,6 +3921,37 @@ function bindDynamicTabEvents() {
     if (!question || !rtThread) return;
     if (rtInput) rtInput.value = '';
     if (rtSubmit) rtSubmit.disabled = true;
+
+    const key = propertyStorageKey(ev.property);
+    const toolCmd = parseAgentActionCommand(question, ev);
+    if (toolCmd) {
+      const updatedEv = executeAgentToolCommand(toolCmd) || state.currentEval;
+      const councilNow = evaluateAgentCouncil(updatedEv);
+      const actor = councilNow.agents.find((a) => a.id === toolCmd.agentId) || councilNow.agents[0];
+      state.roundtableByProp[key] = {
+        ok: true,
+        question,
+        toolAction: toolCmd,
+        turns: [
+          {
+            agentId: actor.id,
+            agentName: actor.name,
+            mascotId: actor.mascotId,
+            role: actor.role,
+            score: actor.score,
+            stance: actor.stance,
+            stanceLabel: actor.stanceLabel,
+            reply: `${toolCmd.summary} ${actor.opinion}`,
+          },
+        ],
+        synthesis: toolCmd.offerPatch
+          ? 'Proposta atualizada! Clique na aba Proposta ou em "Montar proposta →" para copiar a mensagem do WhatsApp.'
+          : 'Todos os números da tela (caixa, parcelas, notas Moradia/Investir e micro-gráficos) foram recalculados em tempo real.',
+      };
+      renderResultBody();
+      return;
+    }
+
     if (rtStatus) rtStatus.textContent = 'Conselho debatendo...';
     rtThread.hidden = false;
     rtThread.innerHTML = `
@@ -3576,7 +3966,6 @@ function bindDynamicTabEvents() {
       macro: state.macro,
     });
 
-    const key = propertyStorageKey(ev.property);
     state.roundtableByProp[key] = result;
 
     // Staggered reveal with live 3D Wobnimo speaking animation per specialist
@@ -3629,6 +4018,14 @@ function bindDynamicTabEvents() {
       if (q) runRoundtableQuestion(q);
     };
   });
+  const divDebateBtn = document.getElementById('btn-debate-divergence');
+  if (divDebateBtn) {
+    divDebateBtn.onclick = () => {
+      const q = divDebateBtn.getAttribute('data-divergence-q');
+      document.getElementById('roundtable-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (q) runRoundtableQuestion(q);
+    };
+  }
 
   // Pillar 3A — Nina Personalizable Lifestyle Profile Chips
   document.querySelectorAll('[data-lifestyle-pref]').forEach((chip) => {

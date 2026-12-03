@@ -7846,6 +7846,426 @@ button,
   }
 }
 
+/* ==========================================================================
+   V16: LIVING MULTI-AGENT AI PLATFORM
+   1. Agent Execution Trace · 2. Tool-Calling Action Cards · 3. Council Divergence
+   4. Living 3D Home Speech Bubble · 5. Shared Agent Memory Modal
+   ========================================================================== */
+
+/* Header Memory Pill */
+.memory-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a1a1aa;
+  transition: background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.header-memory-btn.is-memory-active .memory-dot {
+  background: #008a05;
+  box-shadow: 0 0 0 3px rgba(0, 138, 5, 0.16);
+}
+
+/* Upgrade 4 — Living Minimalist Speech Bubble Above Unboxed 7-Mascot Squad on Home */
+.agent-live-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  margin-bottom: 14px;
+  border-radius: 100px;
+  background: #ffffff;
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.06);
+  font-size: 13px;
+  color: #3f3f46;
+  max-width: 100%;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.agent-live-bubble strong {
+  color: #111111;
+  font-weight: 650;
+}
+
+.agent-live-bubble.is-armed {
+  background: #111111;
+  border-color: #111111;
+  color: #e4e4e7;
+}
+
+.agent-live-bubble.is-armed strong {
+  color: #ffffff;
+}
+
+.live-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #008a05;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgba(0, 138, 5, 0.18);
+}
+
+.agent-huddle-item.is-speaking-home {
+  transform: translateY(-5px) scale(1.05);
+}
+
+/* Upgrade 1 — Collapsible Multi-Agent Execution Trace Bar */
+.agent-trace-shell {
+  margin-bottom: 18px;
+  border: 1px solid #ebebeb;
+  border-radius: 16px;
+  background: #fafafa;
+  overflow: hidden;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.agent-trace-shell.is-open {
+  background: #ffffff;
+  border-color: #dddddd;
+}
+
+.agent-trace-toggle {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  font-family: inherit;
+  border-radius: 16px !important;
+  text-align: left;
+}
+
+.agent-trace-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #111111;
+}
+
+.trace-ok-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #008a05;
+  flex-shrink: 0;
+}
+
+.trace-meta {
+  color: #6a6a6a;
+  font-weight: 500;
+}
+
+.trace-chevron {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #111111;
+  white-space: nowrap;
+}
+
+.agent-trace-list {
+  border-top: 1px solid #ebebeb;
+  padding: 10px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-trace-row {
+  display: grid;
+  grid-template-columns: 54px 168px minmax(0, 1fr) 62px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  padding: 5px 0;
+  border-bottom: 1px dashed #f0f0f0;
+}
+
+.agent-trace-row:last-child {
+  border-bottom: 0;
+}
+
+.trace-agent-pill {
+  font-weight: 700;
+  color: #111111;
+}
+
+.trace-tool-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  background: #f4f4f5;
+  color: #27272a;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trace-finding {
+  color: #484848;
+  min-width: 0;
+}
+
+.trace-ms {
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #008a05;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Upgrade 3 — Council Divergence Card (Bull vs Bear Agent Tension) */
+.council-divergence-section {
+  padding: 24px 0;
+  border-bottom: 1px solid #ebebeb;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.divergence-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.divergence-head h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: #111111;
+}
+
+.divergence-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.divergence-side {
+  background: #fafafa;
+  border: 1px solid #ebebeb;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.divergence-side.is-bull {
+  border-top: 2px solid #008a05;
+}
+
+.divergence-side.is-bear {
+  border-top: 2px solid #b45309;
+}
+
+.divergence-agent-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.divergence-agent-head strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #111111;
+  margin-bottom: 2px;
+}
+
+.divergence-side p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: #3f3f46;
+}
+
+.divergence-vs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #717171;
+}
+
+/* Upgrade 2 — Executed Tool Action Card & Inline Memory Pill */
+.inline-memory-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 4px 10px;
+  border: 1px solid rgba(0, 138, 5, 0.28);
+  background: #f6fbf7;
+  color: #008a05;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.inline-memory-chip.is-empty {
+  border-color: #dddddd;
+  background: #ffffff;
+  color: #484848;
+}
+
+.inline-memory-chip:hover {
+  border-color: #111111;
+  color: #111111;
+}
+
+.roundtable-prompt-chip.is-command-chip {
+  border-color: #111111;
+  background: #fafafa;
+  color: #111111;
+  font-weight: 600;
+}
+
+.agent-tool-executed-card {
+  background: #f6fbf7;
+  border: 1.5px solid rgba(0, 138, 5, 0.30);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tool-exec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tool-exec-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: #008a05;
+}
+
+.agent-tool-executed-card p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #111111;
+}
+
+/* Upgrade 5 — Shared Agent Memory Modal */
+.memory-modal-panel {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.memory-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 24px 24px !important;
+}
+
+.memory-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.memory-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-field span,
+.memory-prefs-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #484848;
+}
+
+.memory-field input,
+.memory-field select {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid #dddddd;
+  background: #fafafa;
+  font-family: inherit;
+  font-size: 14px;
+  color: #111111;
+  outline: none;
+}
+
+.memory-field input:focus,
+.memory-field select:focus {
+  background: #ffffff;
+  border-color: #111111;
+}
+
+.memory-prefs-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.memory-prefs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.memory-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid #ebebeb;
+}
+
+@media (max-width: 720px) {
+  .agent-trace-row {
+    grid-template-columns: 50px minmax(0, 1fr);
+    gap: 4px 8px;
+  }
+  .trace-tool-code,
+  .trace-ms {
+    grid-column: 2;
+    text-align: left;
+  }
+  .divergence-grid {
+    grid-template-columns: 1fr;
+  }
+  .divergence-vs {
+    padding: 2px 0;
+  }
+  .memory-fields-grid {
+    grid-template-columns: 1fr;
+  }
+  .header-memory-btn span:not(.memory-dot):not(.saved-count-badge) {
+    display: none;
+  }
+}
+
+
 
 
 

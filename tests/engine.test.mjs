@@ -465,5 +465,52 @@ test('V10 Startup Craft: architectural photography resolver and real SVG map str
   assert.ok(mapHtml.includes('RUA VERGUEIRO'));
 });
 
+import {
+  buildAgentExecutionTrace,
+  findCouncilDivergence,
+  parseAgentActionCommand,
+} from '../frontend/js/engine/agentOrchestrator.js';
+
+test('V16 Multi-Agent AI Orchestrator: execution trace, council divergence, and NL UI tool-calling', () => {
+  const evPin = evaluateProperty(CATALOG_PROPERTIES[0], { goal: 'moradia' });
+  const councilPin = evaluateAgentCouncil(evPin);
+
+  // 1. Execution trace covers all 7 agents with concrete tool names & findings
+  const trace = buildAgentExecutionTrace(evPin, councilPin);
+  assert.equal(trace.length, 7);
+  assert.equal(trace[0].tool, 'itbi_hedonic_lookup');
+  assert.equal(trace[4].tool, 'osm_amenities_radar');
+  assert.ok(trace.every((t) => t.result.length > 10 && t.durationMs > 0));
+
+  // 2. Council divergence surfaces highest vs lowest specialist with debate prompt
+  const div = findCouncilDivergence(councilPin, evPin);
+  assert.ok(div && div.bull.score >= div.bear.score);
+  assert.ok(div.debateQuestion.includes(div.bull.name));
+  assert.ok(div.debateQuestion.includes(div.bear.name));
+
+  // 3. Natural-language tool-calling parses Caco, Nina, and Julia commands accurately
+  const cmdCaco = parseAgentActionCommand('Caco, simula com 30% de entrada e 80 mil de FGTS', evPin);
+  assert.equal(cmdCaco.agentId, 'caco');
+  assert.equal(cmdCaco.toolName, 'update_financing_simulation');
+  assert.equal(cmdCaco.finPatch.entradaPct, 30);
+  assert.equal(cmdCaco.finPatch.fgts, 80000);
+
+  const cmdNina = parseAgentActionCommand('Nina, tenho pet e vou à academia todo dia', evPin);
+  assert.equal(cmdNina.agentId, 'nina');
+  assert.equal(cmdNina.toolName, 'apply_lifestyle_profile');
+  assert.equal(cmdNina.lifestylePatch.pet, true);
+  assert.equal(cmdNina.lifestylePatch.academia, true);
+
+  const cmdJulia = parseAgentActionCommand('Júlia, monta uma proposta com -12%', evPin);
+  assert.equal(cmdJulia.agentId, 'julia');
+  assert.equal(cmdJulia.toolName, 'set_negotiation_offer');
+  assert.equal(cmdJulia.offerPatch.discountPct, 12);
+
+  // Normal question returns null (routes to Roundtable debate instead)
+  const normalQ = parseAgentActionCommand('Vale alugar no Airbnb?', evPin);
+  assert.equal(normalQ, null);
+});
+
+
 
 

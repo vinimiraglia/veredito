@@ -27,6 +27,11 @@
       </button>
 
       <div class="header-right">
+        <button type="button" class="header-saved-btn header-memory-btn" id="header-memory-btn" title="Memória compartilhada dos 7 agentes">
+          <span class="memory-dot" aria-hidden="true"></span>
+          <span>Memória</span>
+          <span class="saved-count-badge" id="memory-count-badge" hidden>0</span>
+        </button>
         <button type="button" class="header-saved-btn" id="header-saved-btn" title="Imóveis salvos">
           <span class="saved-heart" aria-hidden="true">♡</span>
           <span>Salvos</span>
@@ -275,6 +280,71 @@
           Comparar salvos com os 7 especialistas →
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- SHARED AGENT MEMORY MODAL -->
+  <div class="today-sheet-backdrop" id="agent-memory-modal" hidden>
+    <div class="saved-drawer-panel memory-modal-panel" role="dialog" aria-modal="true" aria-labelledby="memory-modal-title">
+      <div class="saved-drawer-head">
+        <div>
+          <span class="sticky-eyebrow-tag">Memória compartilhada · 7 agentes</span>
+          <h3 id="memory-modal-title" style="margin-top:4px;">Seu perfil de comprador</h3>
+          <p>Defina uma vez e os 7 especialistas lembram em todos os anúncios.</p>
+        </div>
+        <button type="button" class="today-sheet-close" id="close-memory-modal" aria-label="Fechar memória" style="position:static;">✕</button>
+      </div>
+      <form class="saved-drawer-body memory-form-body" id="agent-memory-form">
+        <div class="memory-fields-grid">
+          <label class="memory-field">
+            <span>Renda familiar mensal (R$)</span>
+            <input type="number" id="mem-renda" min="0" step="1000" placeholder="Ex.: 25000" />
+          </label>
+          <label class="memory-field">
+            <span>Caixa disponível hoje (R$)</span>
+            <input type="number" id="mem-caixa" min="0" step="10000" placeholder="Ex.: 280000" />
+          </label>
+        </div>
+
+        <div class="memory-fields-grid">
+          <label class="memory-field">
+            <span>Entrada preferida (%)</span>
+            <select id="mem-entrada">
+              <option value="20">20% (padrão bancário)</option>
+              <option value="30">30% (parcela mais leve)</option>
+              <option value="40">40% (juros reduzidos)</option>
+              <option value="50">50% (metade à vista)</option>
+            </select>
+          </label>
+          <label class="memory-field">
+            <span>Sistema preferido</span>
+            <select id="mem-sistema">
+              <option value="sac">SAC (parcela decrescente)</option>
+              <option value="price">Price (parcela fixa)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="memory-prefs-block">
+          <span class="memory-prefs-label">Sua rotina (Nina &amp; Léo ajustam nota e mapa)</span>
+          <div class="memory-prefs-chips" id="memory-prefs-chips">
+            <button type="button" class="home-rec-pill" data-mem-pref="filhos">Tenho filhos</button>
+            <button type="button" class="home-rec-pill" data-mem-pref="pet">Tenho pet</button>
+            <button type="button" class="home-rec-pill" data-mem-pref="academia">Vou à academia</button>
+            <button type="button" class="home-rec-pill" data-mem-pref="metro">Uso metrô / a pé</button>
+            <button type="button" class="home-rec-pill" data-mem-pref="homeOffice">Home office</button>
+          </div>
+        </div>
+
+        <div class="memory-modal-actions">
+          <button type="submit" class="btn-pill btn-pill-primary" style="flex:1;">
+            Salvar na memória dos 7 agentes
+          </button>
+          <button type="button" class="sticky-btn-outline" id="btn-clear-memory" style="width:auto;padding:11px 18px;">
+            Limpar
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 
