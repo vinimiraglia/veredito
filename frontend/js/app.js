@@ -774,42 +774,39 @@ function renderHomeDotsCrew() {
   const crew = document.getElementById('home-dots-crew');
   if (!crew) return;
 
-  // Staggered 3-column square distribution (2 + 3 + 2 = 7 specialist squares)
-  const colIndices = [
-    [0, 3],       // Col 1 (offset): Val (Preço), Léo (Geo-Risco)
-    [1, 4, 6],    // Col 2 (center): Caco (Caixa), Nina (Entorno), Júlia (Jurídico)
-    [2, 5],       // Col 3 (offset): Bia (Reforma), Rafa (Yield & IR)
-  ];
+  // All 7 live 3D Wobnimo mascots grouped together directly on the white canvas (no boxes, no visible names)
+  const backRow = [3, 4, 5];     // Léo, Nina, Rafa
+  const frontRow = [0, 1, 2, 6]; // Val, Caco, Bia, Júlia
 
-  const renderSquare = (ag) => `
-    <div
-      class="agent-hero-square"
-      data-hero-agent="${ag.id}"
-      title="${escapeHtml(ag.name)} · ${escapeHtml(ag.role)} — ${escapeHtml(ag.tagline)}"
-    >
-      <div class="agent-hero-square-mascot">
-        ${renderDotMascot(ag.mascotId, { size: 74, wobnimoState: 'idle', interactive: true })}
+  const renderMember = (idx, size) => {
+    const ag = AGENT_ROSTER[idx];
+    if (!ag) return '';
+    return `
+      <div
+        class="agent-huddle-item"
+        data-hero-agent="${ag.id}"
+        title="${escapeHtml(ag.name)} · ${escapeHtml(ag.role)}"
+      >
+        ${renderDotMascot(ag.mascotId, { size, wobnimoState: 'idle', interactive: true })}
       </div>
-      <div class="agent-hero-square-meta">
-        <strong>${escapeHtml(ag.name)}</strong>
-        <span>${escapeHtml(ag.shortRole)}</span>
+    `;
+  };
+
+  crew.innerHTML = `
+    <div class="agent-huddle-stage">
+      <div class="agent-huddle-row is-back">
+        ${backRow.map((i) => renderMember(i, 108)).join('')}
       </div>
+      <div class="agent-huddle-row is-front">
+        ${frontRow.map((i) => renderMember(i, 120)).join('')}
+      </div>
+      <div class="agent-huddle-shadow" aria-hidden="true"></div>
     </div>
   `;
 
-  crew.innerHTML = colIndices
-    .map(
-      (col, idx) => `
-      <div class="agent-bento-col ${idx === 1 ? 'is-center' : 'is-side'}">
-        ${col.map((i) => (AGENT_ROSTER[i] ? renderSquare(AGENT_ROSTER[i]) : '')).join('')}
-      </div>
-    `
-    )
-    .join('');
-
-  crew.querySelectorAll('.agent-hero-square').forEach((sq) => {
-    sq.addEventListener('click', () => {
-      const wob = sq.querySelector('wobnimo-mascot');
+  crew.querySelectorAll('.agent-huddle-item').forEach((item) => {
+    item.addEventListener('click', () => {
+      const wob = item.querySelector('wobnimo-mascot');
       if (!wob) return;
       wob.setAttribute('state', 'happy');
       setTimeout(() => wob.setAttribute('state', 'idle'), 1400);

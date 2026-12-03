@@ -7116,5 +7116,76 @@ button,
   margin-top: 2px;
 }
 
+/* V14: All 7 Live 3D Mascots Together — Unboxed, No Labels, Organic Group Portrait */
+.uber-agents-right .uber-agents-bento {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.agent-huddle-stage {
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  padding: 20px 8px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.agent-huddle-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.agent-huddle-row.is-back {
+  gap: 18px;
+  z-index: 1;
+}
+
+.agent-huddle-row.is-front {
+  gap: 8px;
+  margin-top: -22px;
+  z-index: 2;
+}
+
+.agent-huddle-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.agent-huddle-item:hover {
+  transform: translateY(-8px) scale(1.1);
+  z-index: 5;
+}
+
+.agent-huddle-shadow {
+  width: 78%;
+  height: 22px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(17, 17, 17, 0.08) 0%, rgba(17, 17, 17, 0.025) 48%, transparent 74%);
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .agent-huddle-row.is-back {
+    gap: 4px;
+    transform: scale(0.78);
+  }
+  .agent-huddle-row.is-front {
+    gap: 0;
+    margin-top: -32px;
+    transform: scale(0.78);
+  }
+}
+
+
 
 
